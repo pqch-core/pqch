@@ -309,3 +309,18 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   mesmo núcleo (`libpqchwallet`). Como fazer: retirar do telemóvel a carteira da Mainnet (palavras em papel),
   testar com uma carteira da testnet criada no Kali, nos dois sentidos, e voltar a restaurar a da Mainnet a
   partir do papel. As palavras da Mainnet nunca são escritas num computador.
+- **Linux 1.0.1: atalho PQCH Miner.** No pacote Linux da 1.0.0, `pqch-miner.sh` e `pqch-miner.desktop` ainda
+  abriam a testnet. Corrigido em `4646af0` e `a7e3d35` (entra na 1.0.1); até lá o guia de mineração do site manda
+  usar `./bin/pqch-qt -minerapp`.
+
+## Incidentes depois do lançamento
+
+- **28 nov. 2026, 21:53–22:09 UTC: explorador parado no bloco 2727.** A rede, os nós e o electrs estavam em dia
+  (o electrs no 2734); só o backend do explorador falhava uma vez por segundo com `Unexpected non-whitespace
+  character after JSON at position 1`, em `BlocksRepository.formatDbBlockIntoExtendedBlock` (`JSON.parse` do
+  `fee_span`) chamado por `$handleReorgs`. Causa: o `mysql2` 3.24 lê a marca JSON que a MariaDB põe nos metadados
+  das colunas `json` e entrega o `fee_span` já convertido numa lista; o código volta a fazer `JSON.parse` e a lista
+  vira o texto `0,0,0,…`. Só aparece quando o backend relê blocos da base de dados (verificação de
+  reorganizações), por isso passou nos primeiros 2.727 blocos. Os dados na base de dados estavam bons. Correção:
+  `jsonStrings: true` na ligação à base de dados (pqch-explorer `2d1418aa3`), reproduzida antes com MariaDB 10.11
+  e o mesmo `mysql2`; instalada com `instalar_servidor.sh backend`, e o backend apanhou o nó em menos de um minuto.
