@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=PQCH Miner (testnet)
+Name=PQCH Miner
 Comment=One-click PQCH mining: creates a wallet on the first run and mines on the test network
-Exec=sh -c '"$(dirname "%k")/bin/pqch-qt" -testnet -minerapp'
+Exec=sh -c '"$(dirname "%k")/bin/pqch-qt" -minerapp'
 Terminal=false
 Categories=Finance;Network;
