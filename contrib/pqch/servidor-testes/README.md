@@ -83,3 +83,22 @@ sudo /usr/local/bin/pqch-estado
 Na máquina que vigia: as últimas horas da vigilância, os avisos das últimas 24 horas, o alvo de
 fuzzing em curso e quantas entradas com falha há para analisar. Na que mina: altura, ligações,
 blocos encontrados nas últimas 24 horas e saldo de teste.
+
+## Crescimento da rede (âncora)
+
+`crescimento_rede.py` regista de hora a hora o crescimento da rede principal, a partir do nó da âncora: as
+moradas pagas em cada bloco (`blocos.csv`) e um resumo (`resumo.csv`: altura, hashrate da rede, ligações do
+nó, moradas ativas e novas em 24 h, blocos em 24 h, PQCH minerados). Só lê a blockchain; não guarda IPs.
+Corre como o utilizador do nó (`pqch`), com um temporizador do systemd:
+
+```
+sudo install -m 755 crescimento_rede.py /usr/local/bin/pqch-crescimento
+# /etc/systemd/system/pqch-crescimento.service: Type=oneshot, User=pqch, StateDirectory=pqch-crescimento,
+#   ExecStart=/usr/local/bin/pqch-crescimento atualizar
+# /etc/systemd/system/pqch-crescimento.timer: OnCalendar=hourly, Persistent=true, RandomizedDelaySec=300
+sudo systemctl daemon-reload && sudo systemctl enable --now pqch-crescimento.timer
+pqch-crescimento relatorio            # último resumo, tabela por dia, moradas mais recentes
+```
+
+A primeira execução lê a cadeia toda (alguns minutos); as seguintes só os blocos novos (e voltam a ler os
+últimos 12, por causa de reorganizações).
