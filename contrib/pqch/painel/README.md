@@ -8,6 +8,9 @@ rede a cada minuto).
   serve também a página (`/`), `/rede.json` (de `pqch-crescimento`) e `/config.json` (`/etc/pqch-painel.json`).
 - `painel.html`: a página (sem bibliotecas nem pedidos para fora da rede local).
 - `instalar_painel.sh`: `agente` | `explorador` | `remover`.
+- `minerar-com-painel.ps1`: no Windows, arranca o `pqch-pool.exe --pqch-miner` e responde ao painel em
+  `http://localhost:8099/estado.json` (só no próprio PC: sem administrador nem firewall). Na lista das máquinas
+  o PC fica com `"url": "http://localhost:8099"`; o painel aberto noutro computador mostra-o como aviso.
 
 ```
 # em cada máquina que minera

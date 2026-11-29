@@ -106,7 +106,7 @@ EOF
     { "nome": "sparta", "url": "http://192.168.1.242:${PORTA}" },
     { "nome": "hpnote", "url": "http://192.168.1.157:${PORTA}" },
     { "nome": "server", "url": "http://192.168.1.164:${PORTA}" },
-    { "nome": "Ryzen (PC)", "url": null, "nota": "Windows: minerador simples, sem agente", "hashrate_estimada": 4200 }
+    { "nome": "Ryzen (PC)", "url": "http://localhost:${PORTA}", "nota": "Windows: minerar-com-painel.ps1 (só responde no próprio PC)" }
   ],
   "alertas": {
     "temperatura_aviso": 85, "temperatura_critica": 95, "queda_velocidade": 0.25, "sem_partilha_min": 30,

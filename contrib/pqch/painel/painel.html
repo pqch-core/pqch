@@ -185,7 +185,11 @@ function alertas() {
   for (const m of CONFIG.maquinas) {
     const e = ESTADOS[m.nome];
     if (!e || e.semAgente) continue;
-    if (!e.ok) { add("critical", `${m.nome}: sem resposta (${e.erro}). A máquina pode estar desligada ou sem rede.`); continue; }
+    if (!e.ok) {
+      if (/\/\/(localhost|127\.0\.0\.1)[:/]/.test(m.url)) add("warning", `${m.nome}: sem resposta. O minerador com painel não está a correr, ou este painel não está aberto nesse PC.`);
+      else add("critical", `${m.nome}: sem resposta (${e.erro}). A máquina pode estar desligada ou sem rede.`);
+      continue;
+    }
     const d = e.dados, mi = d.mineracao, no = d.no, s = d.sistema;
     if (s.temperatura_c != null && s.temperatura_c >= tCrit) add("critical", `${m.nome}: processador a ${s.temperatura_c} °C`);
     else if (s.temperatura_c != null && s.temperatura_c >= tAviso) add("warning", `${m.nome}: processador a ${s.temperatura_c} °C`);
