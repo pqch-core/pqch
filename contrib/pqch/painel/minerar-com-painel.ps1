@@ -13,12 +13,15 @@
 param(
     [Parameter(Mandatory = $true)][string]$Morada,
     [int]$Threads = 8,
-    [string]$Pasta = $PSScriptRoot,
+    [string]$Pasta = "",
     [string]$Pool = "187.127.89.83:29341",
     [int]$Porta = 8099,
     [switch]$SemFast
 )
 $ErrorActionPreference = "Stop"
+# No Windows PowerShell 5.1, $PSScriptRoot ainda está vazio nos valores por omissão do param(): resolver aqui.
+if (-not $Pasta) { $Pasta = Split-Path -Parent $MyInvocation.MyCommand.Path }
+if (-not $Pasta) { $Pasta = (Get-Location).Path }
 
 if ($Morada -notmatch '^pqc(rt|t)?1p[0-9a-z]{50,}$') { throw "A morada tem de começar por pqc1p (a tua morada de recompensas)." }
 $exe = Join-Path $Pasta "pqch-pool.exe"
