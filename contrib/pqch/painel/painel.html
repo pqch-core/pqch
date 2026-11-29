@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQCH · Painel</title>
+<style>
+  /* Painel da PQCH. Copyright (c) 2026 The PQCH developers. MIT. Servido pelo agente pqch_estado.py do explorador. */
+  :root {
+    color-scheme: dark;
+    --bg: #0b0e14; --surface-1: #11141b; --surface-2: #171b24; --line: #252b38;
+    --text-primary: #eef1f6; --text-secondary: #9aa3b2; --text-muted: #6b7486;
+    --series-1: #338ced;  /* rede */
+    --series-2: #e76624;  /* nós (as nossas máquinas) */
+    --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text-primary);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .sub { color: var(--text-secondary); font-size: 13px; }
+  header .grow { flex: 1; }
+  button { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--text-muted); }
+  main { padding: 18px 22px 30px; display: grid; gap: 18px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-secondary);
+       margin: 0 0 10px; font-weight: 600; }
+  .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+  .tile { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .k { color: var(--text-secondary); font-size: 12px; }
+  .tile .v { font-size: 28px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--text-muted); font-size: 12px; margin-top: 2px; }
+  .alerts { display: grid; gap: 6px; }
+  .alert { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 8px;
+           background: var(--surface-2); border-left: 4px solid var(--line); }
+  .alert .ico { font-weight: 700; width: 18px; text-align: center; }
+  .alert.critical { border-left-color: var(--critical); } .alert.critical .ico { color: var(--critical); }
+  .alert.warning  { border-left-color: var(--warning); }  .alert.warning .ico  { color: var(--warning); }
+  .alert.good     { border-left-color: var(--good); }     .alert.good .ico     { color: var(--good); }
+  .alert .lbl { font-weight: 600; min-width: 64px; }
+  .machines { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .m { background: var(--surface-1); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .m.bad { border-color: var(--critical); } .m.warn { border-color: #6b5520; }
+  .m .top { display: flex; align-items: baseline; gap: 8px; }
+  .m .name { font-weight: 650; font-size: 16px; }
+  .m .cpu { color: var(--text-muted); font-size: 11.5px; margin: 2px 0 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m .hash { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .m .hash small { font-size: 13px; color: var(--text-secondary); font-weight: 500; }
+  .m dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0; font-size: 12.5px; }
+  .m dt { color: var(--text-secondary); } .m dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; padding: 1px 8px; border-radius: 99px;
+          background: var(--surface-2); color: var(--text-secondary); margin-left: auto; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); }
+  .pill.ok::before { background: var(--good); } .pill.warn::before { background: var(--warning); }
+  .pill.bad::before { background: var(--critical); }
+  .hot { color: var(--warning); } .vhot { color: var(--critical); }
+  .two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; }
+  @media (max-width: 1000px) { .two { grid-template-columns: 1fr; } }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; height: 220px; }
+  .chart .axis text { fill: var(--text-muted); font-size: 11px; }
+  .chart .grid line { stroke: var(--line); stroke-width: 1; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line);
+         border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none; }
+  .tip b { font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th { text-align: right; color: var(--text-secondary); font-weight: 600; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #1b202b; }
+  th:first-child, td:first-child, th.l, td.l { text-align: left; }
+  tr.nossa td { background: #2a1a10; } tr.nossa td.l { color: #ffb48a; font-weight: 600; }
+  td.parada { color: var(--text-muted); }
+  .muted { color: var(--text-muted); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  footer { color: var(--text-muted); font-size: 11.5px; padding: 0 22px 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PQCH · Painel</h1>
+  <span class="sub" id="atualizado">a carregar…</span>
+  <span class="grow"></span>
+  <button id="som" type="button" title="Toca um aviso sonoro quando aparece um alerta crítico novo">Ativar som</button>
+</header>
+<main>
+  <section>
+    <h2>Alertas</h2>
+    <div class="alerts" id="alertas"></div>
+  </section>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section>
+    <h2>As nossas máquinas</h2>
+    <div class="machines" id="maquinas"></div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Força da rede, de hora a hora</h2>
+      <div class="chart" id="graf-rede"></div>
+    </div>
+    <div class="panel">
+      <h2>Carteiras ativas por dia (com pelo menos um bloco)</h2>
+      <div class="chart" id="graf-carteiras"></div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div class="panel">
+      <h2>Ranking das carteiras (desde o lançamento)</h2>
+      <table id="ranking"></table>
+    </div>
+    <div class="panel">
+      <h2>Por dia (UTC)</h2>
+      <table id="dias"></table>
+      <h2 style="margin-top:16px">Carteiras novas</h2>
+      <table id="recentes"></table>
+    </div>
+  </section>
+</main>
+<footer>
+  Atualiza sozinho: máquinas a cada 15 s, rede a cada minuto. Só leitura; servido na rede local pelo explorador.
+  Cada linha do ranking é um endereço (uma carteira pode ter vários).
+</footer>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const hs = (v) => v == null ? "—" : v >= 1e6 ? (v / 1e6).toFixed(2) + " MH/s" : v >= 1e3 ? (v / 1e3).toFixed(2) + " kH/s" : Math.round(v) + " H/s";
+const num = (v) => v == null ? "—" : Number(v).toLocaleString("pt-PT");
+const dur = (s) => s == null ? "—" : s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? (s / 3600).toFixed(1) + " h" : Math.round(s / 86400) + " dias";
+
+let CONFIG = { maquinas: [], alertas: {} };
+let ESTADOS = {};      // nome -> { ok, dados, erro, hora }
+let REDE = null;
+const HIST = {};       // nome -> [hashrate recentes], para detetar quedas
+let somAtivo = false, criticosVistos = new Set();
+
+function limite(k, d) { const v = (CONFIG.alertas || {})[k]; return v == null ? d : v; }
+
+async function getJSON(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(url, { cache: "no-store", signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+async function carregarMaquinas() {
+  await Promise.all(CONFIG.maquinas.map(async (m) => {
+    if (!m.url) { ESTADOS[m.nome] = { semAgente: true }; return; }
+    try {
+      const d = await getJSON(m.url.replace(/\/$/, "") + "/estado.json");
+      ESTADOS[m.nome] = { ok: true, dados: d, hora: Date.now() };
+      const h = d.mineracao && d.mineracao.hashrate_ha_s != null && d.mineracao.hashrate_ha_s < 180 ? d.mineracao.hashrate : null;
+      if (h != null) { (HIST[m.nome] = HIST[m.nome] || []).push(h); if (HIST[m.nome].length > 40) HIST[m.nome].shift(); }
+    } catch (e) {
+      ESTADOS[m.nome] = { ok: false, erro: String(e.message || e), hora: Date.now() };
+    }
+  }));
+}
+
+function mediana(a) { if (!a || !a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; }
+
+function explorador() {
+  for (const m of CONFIG.maquinas) { const e = ESTADOS[m.nome]; if (e && e.ok && e.dados.explorador) return e.dados; }
+  return null;
+}
+
+// ------------------------------------------------------------------ alertas
+function alertas() {
+  const out = [];
+  const add = (nivel, txt) => out.push({ nivel, txt });
+  const ex = explorador();
+  const alturaRede = ex && ex.no ? ex.no.blocos : null;
+  const tAviso = limite("temperatura_aviso", 85), tCrit = limite("temperatura_critica", 95);
+  for (const m of CONFIG.maquinas) {
+    const e = ESTADOS[m.nome];
+    if (!e || e.semAgente) continue;
+    if (!e.ok) { add("critical", `${m.nome}: sem resposta (${e.erro}). A máquina pode estar desligada ou sem rede.`); continue; }
+    const d = e.dados, mi = d.mineracao, no = d.no, s = d.sistema;
+    if (s.temperatura_c != null && s.temperatura_c >= tCrit) add("critical", `${m.nome}: processador a ${s.temperatura_c} °C`);
+    else if (s.temperatura_c != null && s.temperatura_c >= tAviso) add("warning", `${m.nome}: processador a ${s.temperatura_c} °C`);
+    if (s.disco_livre_pct != null && s.disco_livre_pct < limite("disco_livre_minimo_pct", 10)) add("warning", `${m.nome}: só ${s.disco_livre_pct}% de disco livre`);
+    if (mi) {
+      if (mi.estado !== "active") add("critical", `${m.nome}: mineração parada (${mi.servico}: ${mi.estado})`);
+      else if (mi.sincronizado === false) add("warning", `${m.nome}: o pool está a sincronizar; não minera até acabar`);
+      else if (mi.hashrate_ha_s == null || mi.hashrate_ha_s > 180) add("warning", `${m.nome}: sem medição de velocidade há ${dur(mi.hashrate_ha_s)}`);
+      else {
+        const med = mediana(HIST[m.nome]);
+        const q = limite("queda_velocidade", 0.25);
+        if (med && HIST[m.nome].length >= 5 && mi.hashrate < med * (1 - q)) add("warning", `${m.nome}: velocidade caiu para ${hs(mi.hashrate)} (normal: ${hs(med)})`);
+      }
+      if (mi.paginas_grandes_dataset === false) add("warning", `${m.nome}: dataset sem páginas grandes (mais lento)`);
+      if (mi.estado === "active" && mi.sincronizado !== false && mi.ultima_partilha_ha_s != null && mi.ultima_partilha_ha_s > limite("sem_partilha_min", 30) * 60)
+        add("warning", `${m.nome}: nenhuma partilha há ${dur(mi.ultima_partilha_ha_s)}`);
+    }
+    if (no) {
+      if (no.erro) add("critical", `${m.nome}: o nó não responde`);
+      else if (no.a_sincronizar) add("warning", `${m.nome}: o nó está a sincronizar`);
+      else if (alturaRede != null && no.blocos != null && alturaRede - no.blocos > 3) add("warning", `${m.nome}: nó atrasado (${no.blocos} contra ${alturaRede})`);
+      if (no.ligacoes === 0) add("critical", `${m.nome}: o nó não tem ligações`);
+    }
+    if (d.explorador) {
+      const x = d.explorador;
+      for (const [svc, st] of Object.entries(x.servicos || {})) if (st !== "active") add("critical", `explorador: serviço ${svc} ${st}`);
+      if (no && no.blocos != null && x.backend != null && no.blocos - x.backend > 2) add("critical", `explorador: a página está parada no bloco ${x.backend} (o nó vai no ${no.blocos})`);
+      if (no && no.blocos != null && x.electrs != null && no.blocos - x.electrs > 2) add("warning", `explorador: o índice (electrs) está atrasado (${x.electrs})`);
+      if (no && no.ultimo_bloco_ha_s != null) {
+        if (no.ultimo_bloco_ha_s > limite("bloco_parado_critico_min", 30) * 60) add("critical", `rede: nenhum bloco há ${dur(no.ultimo_bloco_ha_s)}`);
+        else if (no.ultimo_bloco_ha_s > limite("bloco_parado_aviso_min", 10) * 60) add("warning", `rede: nenhum bloco há ${dur(no.ultimo_bloco_ha_s)}`);
+      }
+    }
+  }
+  if (REDE && REDE.maior_parte_24h != null && REDE.maior_parte_24h > limite("concentracao_pct", 50))
+    add("warning", `rede: uma carteira fez ${REDE.maior_parte_24h}% dos blocos nas últimas 24 h`);
+  return out;
+}
+
+function beep() {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(ac.destination);
+    o.start(); o.stop(ac.currentTime + 0.35);
+  } catch (e) { /* sem som */ }
+}
+
+function desenharAlertas() {
+  const a = alertas();
+  const ord = { critical: 0, warning: 1 };
+  a.sort((x, y) => ord[x.nivel] - ord[y.nivel]);
+  const lbl = { critical: ["!", "Crítico"], warning: ["▲", "Aviso"], good: ["✓", "Tudo bem"] };
+  const lista = a.length ? a : [{ nivel: "good", txt: "Todas as máquinas, o nó e o explorador estão normais." }];
+  $("alertas").innerHTML = lista.map((x) =>
+    `<div class="alert ${x.nivel}" role="status"><span class="ico" aria-hidden="true">${lbl[x.nivel][0]}</span>` +
+    `<span class="lbl">${lbl[x.nivel][1]}</span><span>${esc(x.txt)}</span></div>`).join("");
+  const crit = new Set(a.filter((x) => x.nivel === "critical").map((x) => x.txt.replace(/\d+/g, "#")));
+  let novo = false;
+  for (const c of crit) if (!criticosVistos.has(c)) novo = true;
+  criticosVistos = crit;
+  if (novo && somAtivo) beep();
+  document.title = (crit.size ? `(${crit.size}!) ` : "") + "PQCH · Painel";
+}
+
+// ------------------------------------------------------------------ máquinas e números
+function desenharMaquinas() {
+  const tAviso = limite("temperatura_aviso", 85), tCrit = limite("temperatura_critica", 95);
+  $("maquinas").innerHTML = CONFIG.maquinas.map((m) => {
+    const e = ESTADOS[m.nome] || {};
+    if (e.semAgente) {
+      return `<div class="m"><div class="top"><span class="name">${esc(m.nome)}</span><span class="pill">sem agente</span></div>
+        <div class="cpu">${esc(m.nota || "")}</div><div class="hash muted">${m.hashrate_estimada ? "~" + hs(m.hashrate_estimada) : "—"}</div>
+        <dl><dt>Velocidade</dt><dd class="muted">${m.hashrate_estimada ? "medida à mão" : "sem dados"}</dd></dl></div>`;
+    }
+    if (!e.ok) {
+      return `<div class="m bad"><div class="top"><span class="name">${esc(m.nome)}</span><span class="pill bad">sem resposta</span></div>
+        <div class="cpu">${esc(m.url)}</div><div class="hash muted">—</div><dl><dt>Erro</dt><dd>${esc(e.erro)}</dd></dl></div>`;
+    }
+    const d = e.dados, s = d.sistema, mi = d.mineracao, no = d.no;
+    const t = s.temperatura_c;
+    const tcls = t == null ? "" : t >= tCrit ? "vhot" : t >= tAviso ? "hot" : "";
+    let pill = "ok", ptxt = "a minerar";
+    if (!mi) { ptxt = d.explorador ? "explorador" : "sem mineração"; }
+    else if (mi.estado !== "active") { pill = "bad"; ptxt = "parada"; }
+    else if (mi.sincronizado === false) { pill = "warn"; ptxt = "a sincronizar"; }
+    else if (mi.hashrate_ha_s == null || mi.hashrate_ha_s > 180) { pill = "warn"; ptxt = "sem medição"; }
+    const cls = pill === "bad" ? "bad" : (pill === "warn" || tcls) ? "warn" : "";
+    const hv = mi && mi.hashrate_ha_s != null && mi.hashrate_ha_s < 180 ? mi.hashrate : null;
+    const lp = mi ? (mi.paginas_grandes_dataset == null ? "—" : (mi.paginas_grandes_dataset ? "sim" : "não") + (mi.paginas_grandes_threads ? " · " + mi.paginas_grandes_threads : "")) : "—";
+    const rows = [
+      mi ? ["Threads", mi.threads ?? "—"] : null,
+      mi ? ["Páginas grandes", lp] : null,
+      ["Temperatura", t == null ? "—" : `<span class="${tcls}">${t} °C</span>`],
+      ["Carga", s.carga ? s.carga[0].toFixed(1) + " / " + s.threads_logicas : "—"],
+      mi ? ["Última partilha", mi.ultima_partilha_ha_s == null ? "—" : "há " + dur(mi.ultima_partilha_ha_s)] : null,
+      mi ? ["Partilhas (1 h)", mi.partilhas_1h] : null,
+      no ? ["Nó", no.erro ? `<span class="vhot">sem resposta</span>` : `${num(no.blocos)} · ${no.ligacoes ?? "?"} lig.`] : null,
+      ["Memória livre", `${s.memoria_livre_gb} / ${s.memoria_gb} GB`],
+      ["Disco livre", s.disco_livre_pct == null ? "—" : s.disco_livre_pct + "%"],
+      ["Ligada há", dur(s.ligado_ha_s)],
+    ].filter(Boolean);
+    return `<div class="m ${cls}"><div class="top"><span class="name">${esc(m.nome)}</span><span class="pill ${pill}">${ptxt}</span></div>
+      <div class="cpu" title="${esc(s.processador)}">${esc(s.processador)}</div>
+      <div class="hash">${mi ? hs(hv) : "—"}${mi ? "" : ' <small>(não minera)</small>'}</div>
+      <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl></div>`;
+  }).join("");
+}
+
+function desenharTiles() {
+  let nosso = 0, medidas = 0, total = 0, semAgente = 0;
+  for (const m of CONFIG.maquinas) {
+    const e = ESTADOS[m.nome];
+    if (e && e.semAgente) { semAgente++; if (m.hashrate_estimada) nosso += m.hashrate_estimada; continue; }
+    if (!e || !e.ok || !e.dados.mineracao) continue;
+    total++;
+    const mi = e.dados.mineracao;
+    if (mi.hashrate_ha_s != null && mi.hashrate_ha_s < 180) { nosso += mi.hashrate; medidas++; }
+  }
+  const ex = explorador();
+  const rede = ex && ex.no ? ex.no.hashrate_rede : null;
+  const parte = REDE && REDE.blocos_24h ? (100 * REDE.nossos_blocos_24h / REDE.blocos_24h) : null;
+  const tiles = [
+    ["A nossa força", hs(nosso), `${medidas} de ${total} máquinas medidas${semAgente ? ` · ${semAgente} sem agente` : ""}`],
+    ["Força da rede", hs(rede), rede && nosso ? `somos ~${(100 * nosso / rede).toFixed(1)}% da rede` : "estimativa do nó (120 blocos)"],
+    ["Os nossos blocos (24 h)", REDE ? num(REDE.nossos_blocos_24h) : "—", parte == null ? "" : `${parte.toFixed(1)}% dos ${num(REDE.blocos_24h)} blocos`],
+    ["Altura", ex && ex.no ? num(ex.no.blocos) : "—", ex && ex.no && ex.no.ultimo_bloco_ha_s != null ? `último bloco há ${dur(ex.no.ultimo_bloco_ha_s)}` : ""],
+    ["Carteiras ativas (24 h)", REDE ? num(REDE.carteiras_ativas_24h) : "—", REDE ? `${REDE.carteiras_novas_24h} novas · ${REDE.carteiras_total} desde o lançamento` : ""],
+    ["Maior parte (24 h)", REDE && REDE.maior_parte_24h != null ? REDE.maior_parte_24h + "%" : "—", "a carteira com mais blocos"],
+  ];
+  $("tiles").innerHTML = tiles.map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("");
+}
+
+// ------------------------------------------------------------------ gráficos (SVG, sem bibliotecas)
+function eixos(w, h, m, maxY, fmt, n = 4) {
+  let g = '<g class="grid">', a = '<g class="axis">';
+  for (let i = 0; i <= n; i++) {
+    const v = maxY * i / n, y = h - m.b - (h - m.t - m.b) * i / n;
+    g += `<line x1="${m.l}" x2="${w - m.r}" y1="${y}" y2="${y}"/>`;
+    a += `<text x="${m.l - 6}" y="${y + 4}" text-anchor="end">${fmt(v)}</text>`;
+  }
+  return g + "</g>" + a + "</g>";
+}
+// Escala com 4 ou 5 divisões redondas (1, 2, 2.5 ou 5 × 10^k): devolve [máximo, divisões].
+function escala(v, inteiros) {
+  if (!v || v <= 0) return [1, 1];
+  let melhor = null;
+  for (const n of [4, 5]) {
+    const bruto = v / n, p = Math.pow(10, Math.floor(Math.log10(bruto)));
+    for (const k of [1, 2, 2.5, 5, 10]) {
+      const passo = k * p;
+      if (inteiros && (passo < 1 || !Number.isInteger(passo))) continue;
+      if (passo * n >= v && (!melhor || passo * n < melhor[0])) { melhor = [passo * n, n]; break; }
+    }
+  }
+  if (inteiros && v <= 4) return [Math.max(1, Math.ceil(v)), Math.max(1, Math.ceil(v))];
+  return melhor || [v, 4];
+}
+
+function graficoLinha(el, pontos, cor, fmtY, fmtX) {
+  const W = el.clientWidth || 600, H = 220, m = { l: 62, r: 14, t: 10, b: 26 };
+  if (!pontos.length) { el.innerHTML = '<p class="muted">Sem dados ainda.</p>'; return; }
+  const [maxY, divs] = escala(Math.max(...pontos.map((p) => p.y)), false);
+  const x = (i) => m.l + (W - m.l - m.r) * (pontos.length === 1 ? 0.5 : i / (pontos.length - 1));
+  const y = (v) => H - m.b - (H - m.t - m.b) * v / maxY;
+  const d = pontos.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
+  const nx = Math.min(5, pontos.length);
+  let xl = '<g class="axis">';
+  for (let k = 0; k < nx; k++) {
+    const i = Math.round((pontos.length - 1) * k / Math.max(1, nx - 1));
+    const ancora = nx > 1 && k === 0 ? "start" : nx > 1 && k === nx - 1 ? "end" : "middle";
+    xl += `<text x="${x(i)}" y="${H - 6}" text-anchor="${ancora}">${esc(fmtX(pontos[i].x))}</text>`;
+  }
+  xl += "</g>";
+  const ult = pontos[pontos.length - 1];
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="gráfico de linha">${eixos(W, H, m, maxY, fmtY, divs)}${xl}
+    <path d="${d}" fill="none" stroke="${cor}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(pontos.length - 1)}" cy="${y(ult.y)}" r="4" fill="${cor}" stroke="var(--surface-1)" stroke-width="2"/>
+    <line id="${el.id}-cx" y1="${m.t}" y2="${H - m.b}" stroke="var(--text-muted)" stroke-width="1" visibility="hidden"/>
+    <circle id="${el.id}-cp" r="5" fill="${cor}" stroke="var(--surface-1)" stroke-width="2" visibility="hidden"/>
+    <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/></svg><div class="tip"></div>`;
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip"), cx = $(el.id + "-cx"), cp = $(el.id + "-cp");
+  svg.addEventListener("pointermove", (ev) => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(pontos.length - 1, Math.round((px - m.l) / (W - m.l - m.r) * (pontos.length - 1))));
+    const p = pontos[i];
+    cx.setAttribute("x1", x(i)); cx.setAttribute("x2", x(i)); cx.setAttribute("visibility", "visible");
+    cp.setAttribute("cx", x(i)); cp.setAttribute("cy", y(p.y)); cp.setAttribute("visibility", "visible");
+    tip.innerHTML = `${esc(fmtX(p.x, true))}<br><b>${esc(fmtY(p.y, true))}</b>`;
+    tip.style.display = "block";
+    const left = x(i) * r.width / W;
+    tip.style.left = Math.min(r.width - tip.offsetWidth - 4, Math.max(4, left + 10)) + "px";
+    tip.style.top = "6px";
+  });
+  svg.addEventListener("pointerleave", () => { tip.style.display = "none"; cx.setAttribute("visibility", "hidden"); cp.setAttribute("visibility", "hidden"); });
+}
+
+function graficoBarras(el, barras, cor) {
+  const W = el.clientWidth || 400, H = 220, m = { l: 34, r: 10, t: 10, b: 26 };
+  if (!barras.length) { el.innerHTML = '<p class="muted">Sem dados ainda.</p>'; return; }
+  const [maxY, divs] = escala(Math.max(...barras.map((b) => b.y)), true);
+  const bw = (W - m.l - m.r) / barras.length, larg = Math.max(4, Math.min(36, bw - 2));
+  let s = eixos(W, H, m, maxY, (v) => Math.round(v), divs), xl = '<g class="axis">';
+  barras.forEach((b, i) => {
+    const h = (H - m.t - m.b) * b.y / maxY, x0 = m.l + bw * i + (bw - larg) / 2, y0 = H - m.b - h;
+    const r = Math.min(4, larg / 2, h);
+    s += `<path data-i="${i}" d="M${x0},${H - m.b} V${y0 + r} Q${x0},${y0} ${x0 + r},${y0} H${x0 + larg - r} Q${x0 + larg},${y0} ${x0 + larg},${y0 + r} V${H - m.b} Z" fill="${cor}"/>`;
+    if (barras.length <= 10 || i === 0 || i === barras.length - 1 || i % Math.ceil(barras.length / 6) === 0) xl += `<text x="${x0 + larg / 2}" y="${H - 6}" text-anchor="middle">${esc(b.x.slice(5))}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="gráfico de barras">${s}${xl}</g>
+    ${barras.map((b, i) => `<rect data-i="${i}" x="${m.l + bw * i}" y="${m.t}" width="${bw}" height="${H - m.t - m.b}" fill="transparent"/>`).join("")}</svg><div class="tip"></div>`;
+  const svg = el.querySelector("svg"), tip = el.querySelector(".tip");
+  svg.querySelectorAll("rect[data-i]").forEach((rc) => {
+    rc.addEventListener("pointerenter", () => {
+      const b = barras[+rc.dataset.i], r = svg.getBoundingClientRect();
+      tip.innerHTML = `${esc(b.x)}<br><b>${b.y}</b> carteiras ativas · ${b.novas} novas`;
+      tip.style.display = "block";
+      tip.style.left = Math.min(r.width - tip.offsetWidth - 4, (+rc.getAttribute("x")) * r.width / W) + "px";
+      tip.style.top = "6px";
+    });
+    rc.addEventListener("pointerleave", () => { tip.style.display = "none"; });
+  });
+}
+
+function desenharRede() {
+  if (!REDE) return;
+  const hist = REDE.historico.filter((h) => h.hashrate > 0).map((h) => ({ x: h.hora, y: h.hashrate }));
+  graficoLinha($("graf-rede"), hist, "var(--series-1)",
+    (v, longo) => longo ? hs(v) : (v >= 1e3 ? +(v / 1e3).toFixed(1) + " k" : Math.round(v)),
+    (s, longo) => longo ? s + " UTC" : s.slice(5, 10) + " " + s.slice(11, 13) + "h");
+  graficoBarras($("graf-carteiras"), REDE.dias.slice(-14).map((d) => ({ x: d.dia, y: d.carteiras, novas: d.novas })), "var(--series-1)");
+  $("ranking").innerHTML = "<tr><th>#</th><th class='l'>Carteira</th><th>Blocos</th><th>PQCH</th><th>Parte</th><th>1.º bloco</th><th>Último</th></tr>" +
+    REDE.ranking.map((r, i) => `<tr class="${r.nossa ? "nossa" : ""}"><td>${i + 1}</td><td class="l">${esc(r.nossa ? "a nossa (…" + r.carteira.slice(-6) + ")" : r.carteira)}</td>` +
+      `<td>${num(r.blocos)}</td><td>${num(r.pqch)}</td><td>${r.parte}%</td><td>${num(r.primeiro)}</td>` +
+      `<td class="${r.parada ? "parada" : ""}" title="${r.parada ? "sem blocos há mais de 6 h" : ""}">${num(r.ultimo)}${r.parada ? " ·" : ""}</td></tr>`).join("");
+  $("dias").innerHTML = "<tr><th class='l'>Dia</th><th>Blocos</th><th>Carteiras</th><th>Novas</th><th>Nossos</th></tr>" +
+    REDE.dias.slice(-7).reverse().map((d) => `<tr><td class="l">${d.dia}</td><td>${num(d.blocos)}</td><td>${d.carteiras}</td><td>${d.novas}</td><td>${num(d.nossos)}</td></tr>`).join("");
+  $("recentes").innerHTML = "<tr><th class='l'>Carteira</th><th>Bloco</th><th>Quando (UTC)</th></tr>" +
+    REDE.recentes.map((r) => `<tr><td class="l">${esc(r.carteira)}</td><td>${num(r.bloco)}</td><td>${new Date(r.hora * 1000).toISOString().slice(0, 16).replace("T", " ")}</td></tr>`).join("");
+}
+
+function desenhar() {
+  desenharAlertas(); desenharTiles(); desenharMaquinas(); desenharRede();
+  $("atualizado").textContent = "atualizado às " + new Date().toLocaleTimeString("pt-PT");
+}
+
+async function cicloMaquinas() { await carregarMaquinas(); desenhar(); }
+async function cicloRede() { try { REDE = await getJSON("rede.json"); } catch (e) { /* fica o anterior */ } desenhar(); }
+
+$("som").addEventListener("click", () => {
+  somAtivo = !somAtivo;
+  $("som").textContent = somAtivo ? "Som ativo" : "Ativar som";
+  if (somAtivo) beep();
+});
+window.addEventListener("resize", () => desenharRede());
+
+(async function () {
+  try { CONFIG = await getJSON("config.json"); } catch (e) { $("atualizado").textContent = "sem config.json: " + e.message; }
+  await Promise.all([carregarMaquinas(), cicloRede()]);
+  desenhar();
+  setInterval(cicloMaquinas, 15000);
+  setInterval(cicloRede, 60000);
+})();
+</script>
+</body>
+</html>
