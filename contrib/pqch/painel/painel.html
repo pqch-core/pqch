@@ -281,7 +281,7 @@ function desenharMaquinas() {
     const hv = mi && mi.hashrate_ha_s != null && mi.hashrate_ha_s < 180 ? mi.hashrate : null;
     const lp = mi ? (mi.paginas_grandes_dataset == null ? "—" : (mi.paginas_grandes_dataset ? "sim" : "não") + (mi.paginas_grandes_threads ? " · " + mi.paginas_grandes_threads : "")) : "—";
     const rows = [
-      mi ? ["Threads", mi.threads ?? "—"] : null,
+      mi ? ["Threads", mi.threads ?? (mi.paginas_grandes_threads ? mi.paginas_grandes_threads.split("/")[1] : "—")] : null,
       mi ? ["Páginas grandes", lp] : null,
       ["Temperatura", t == null ? "—" : `<span class="${tcls}">${t} °C</span>`],
       ["Carga", s.carga ? s.carga[0].toFixed(1) + " / " + s.threads_logicas : "—"],
