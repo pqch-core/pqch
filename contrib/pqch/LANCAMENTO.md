@@ -312,6 +312,15 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
 - **Linux 1.0.1: atalho PQCH Miner.** No pacote Linux da 1.0.0, `pqch-miner.sh` e `pqch-miner.desktop` ainda
   abriam a testnet. Corrigido em `4646af0` e `a7e3d35` (entra na 1.0.1); até lá o guia de mineração do site manda
   usar `./bin/pqch-qt -minerapp`.
+- **Carteira de computador, modo Pool, com nó próprio (1.0.1 ou 1.1).** Hoje o separador Mining, em modo
+  Pool, liga-se ao stratum de um nó do pool (por omissão o da âncora, `187.127.89.83:29341`), que prepara os
+  blocos com o seu `pqchd`. A carteira já corre um nó completo: deve correr também o nó do pool
+  (`pqch-pool --pqch-pool`) ligado ao seu próprio `pqchd`, como no P2Pool, e ligar-se aos outros nós do pool.
+  Assim cada minerador da carteira é também um nó que valida e escolhe as transações, e deixa de depender da
+  âncora. Decidido a 29 nov. 2026; o minerador simples (`--pqch-miner`) fica para computadores extra.
+- **Guarda de versão `ExecStartPre` retirada** de `instalar_rede_principal.sh` e `minerar_rede_principal.sh`
+  (falhou na âncora na noite do lançamento e foi apagada à mão em todos os nós). A versão continua a ser
+  confirmada por `binarios` e `arrancar-no`.
 
 ## Incidentes depois do lançamento
 

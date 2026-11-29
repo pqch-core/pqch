@@ -90,8 +90,6 @@ Wants=network-online.target
 [Service]
 User=${NODE_USER}
 Group=${NODE_USER}
-# Recusa arrancar com um pqchd anterior ao 1.0.0: esses têm o génesis provisório.
-ExecStartPre=/bin/sh -c '/usr/local/bin/pqchd -version | head -1 | grep -qE "v([1-9][0-9]*)\\\\.[0-9]+\\\\.[0-9]+"'
 ExecStart=/usr/local/bin/pqchd -conf=${CONF} -datadir=${DATADIR}
 Type=exec
 Restart=on-failure
