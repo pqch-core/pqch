@@ -149,7 +149,8 @@ MemoryMax=200M
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now pqch-estado.service
+systemctl enable pqch-estado.service
+systemctl restart pqch-estado.service   # também quando já estava a correr (definições novas)
 if [[ "$papel" == "explorador" ]]; then
     systemctl enable --now pqch-crescimento.timer
     echo "   primeira leitura do crescimento (a cadeia toda; pode demorar alguns minutos)..."
