@@ -8,11 +8,13 @@ Só lê a blockchain pelo pqch-cli: não mexe em carteiras nem precisa de chaves
 
   crescimento_rede.py atualizar   lê os blocos novos para blocos.csv e junta uma linha a resumo.csv
                                   (corre de hora a hora com o temporizador pqch-crescimento.timer)
-  crescimento_rede.py relatorio   mostra o último resumo, a tabela por dia e as moradas mais recentes
+  crescimento_rede.py relatorio   mostra o último resumo, a tabela por dia (com os nós), o ranking das carteiras
+                                  e as carteiras mais recentes
 
 Ficheiros (em --dados, por omissão /var/lib/pqch-crescimento):
   blocos.csv   altura, hora (UTC), hash, e as moradas pagas na coinbase com o valor (morada=PQCH;...)
-  resumo.csv   uma linha por execução: altura, hashrate da rede, ligações do nó, moradas e blocos
+  resumo.csv   uma linha por execução: altura, hashrate da rede, ligações do nó, nós da rede (só contagens,
+               sem endereços), moradas e blocos
 
 Instalação na âncora: ver contrib/pqch/servidor-testes/README.md (secção «Crescimento da rede»).
 """
@@ -99,12 +101,22 @@ def atualizar(a, no):
         hashps = 0.0
     peers = no("getpeerinfo")
     entrada = sum(1 for p in peers if p.get("inbound"))
+    # Nós da rede que este nó conhece (o addrman): só se contam, os endereços não se guardam.
+    try:
+        conhecidos = no("getnodeaddresses", 0)
+    except subprocess.CalledProcessError:
+        conhecidos = []
+    vistos24 = sum(1 for n in conhecidos if n.get("time", 0) >= agora - DIA)
     linha = {
         "hora_utc": utc(agora).strftime("%Y-%m-%d %H:%M"),
         "altura": tip,
         "hashrate_hs": round(hashps),
         "ligacoes_entrada": entrada,
         "ligacoes_saida": len(peers) - entrada,
+        "nos_ligados": len(peers),
+        "nos_completos": sum(1 for p in peers if "NETWORK" in p.get("servicesnames", [])),
+        "nos_conhecidos": len(conhecidos),
+        "nos_vistos_24h": vistos24,
         "moradas_total": len(primeiro),
         "moradas_ativas_24h": len(ativas24),
         "moradas_novas_24h": len(novas24),
@@ -112,10 +124,17 @@ def atualizar(a, no):
         "pqch_minerados": round(sum(v for b in blocos for v in b["pagos"].values()), 8),
     }
     cr = os.path.join(a.dados, "resumo.csv")
-    novo = not os.path.exists(cr)
+    antigas = list(csv.DictReader(open(cr, newline=""))) if os.path.exists(cr) else []
+    if antigas and list(antigas[0]) != list(linha):
+        # Colunas novas (versão nova do script): reescreve o ficheiro, com as linhas antigas vazias nelas.
+        with open(cr + ".tmp", "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(linha), extrasaction="ignore")
+            w.writeheader()
+            w.writerows(antigas)
+        os.replace(cr + ".tmp", cr)
     with open(cr, "a", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(linha))
-        if novo:
+        if not antigas:
             w.writeheader()
         w.writerow(linha)
     print(", ".join(f"{k}={v}" for k, v in linha.items()))
@@ -139,22 +158,35 @@ def relatorio(a):
     resumos = list(csv.DictReader(open(cr))) if os.path.exists(cr) else []
     if resumos:
         r = resumos[-1]
+        nos = (f"; nós: {r['nos_ligados']} ligados a este nó ({r['ligacoes_entrada']} de entrada, "
+               f"{r['ligacoes_saida']} de saída), {r['nos_vistos_24h']} vistos na rede em 24 h"
+               if r.get("nos_ligados") else
+               f"; ligações do nó: {r['ligacoes_entrada']} de entrada, {r['ligacoes_saida']} de saída")
         print(f"Último resumo ({r['hora_utc']} UTC): bloco {r['altura']}, rede a {hs(r['hashrate_hs'])}, "
-              f"{r['moradas_ativas_24h']} moradas ativas em 24 h ({r['moradas_novas_24h']} novas), "
-              f"{r['moradas_total']} desde o lançamento; ligações do nó: {r['ligacoes_entrada']} de entrada, "
-              f"{r['ligacoes_saida']} de saída\n")
+              f"{r['moradas_ativas_24h']} carteiras ativas em 24 h ({r['moradas_novas_24h']} novas), "
+              f"{r['moradas_total']} desde o lançamento{nos}\n")
 
-    primeiro = {}
+    primeiro, ultimo = {}, {}
+    nblocos, valor = collections.Counter(), collections.Counter()
     for b in blocos:
-        for ad in b["pagos"]:
+        for ad, v in b["pagos"].items():
             primeiro.setdefault(ad, b)
+            ultimo[ad] = b
+            nblocos[ad] += 1
+            valor[ad] += v
     dias = collections.OrderedDict()
     for b in blocos:
         dias.setdefault(utc(b["hora"]).strftime("%Y-%m-%d"), []).append(b)
-    hashpd = {}
-    for r in resumos:  # hashrate médio de cada dia, das medições de hora a hora
-        hashpd.setdefault(r["hora_utc"][:10], []).append(float(r["hashrate_hs"]))
-    print(f"{'dia (UTC)':10} {'blocos':>6} {'ativas':>6} {'novas':>5} {'maior parte':>11} {'hashrate':>11}")
+    pordia = collections.defaultdict(lambda: collections.defaultdict(list))
+    for r in resumos:  # médias e máximos de cada dia, das medições de hora a hora
+        d = pordia[r["hora_utc"][:10]]
+        for k in ("hashrate_hs", "nos_ligados", "nos_vistos_24h"):
+            if r.get(k) not in (None, ""):
+                d[k].append(float(r[k]))
+    print("Por dia (UTC). «nós ligados»: máximo de nós ligados a este nó; «nós vistos»: nós da rede vistos "
+          "em 24 h, segundo este nó")
+    print(f"{'dia':10} {'blocos':>6} {'carteiras':>9} {'novas':>5} {'maior parte':>11} {'hashrate':>11} "
+          f"{'nós ligados':>11} {'nós vistos':>10}")
     for dia, bs in list(dias.items())[-a.dias:]:
         val = collections.Counter()
         for b in bs:
@@ -162,10 +194,22 @@ def relatorio(a):
                 val[ad] += v
         novas = sum(1 for ad, b in primeiro.items() if utc(b["hora"]).strftime("%Y-%m-%d") == dia)
         maior = 100 * val.most_common(1)[0][1] / sum(val.values())
-        h = hashpd.get(dia)
-        print(f"{dia:10} {len(bs):6} {len(val):6} {novas:5} {maior:10.1f}% {hs(sum(h) / len(h)) if h else '—':>11}")
+        d = pordia.get(dia, {})
+        h = d.get("hashrate_hs")
+        lig = f"{max(d['nos_ligados']):.0f}" if d.get("nos_ligados") else "—"
+        vis = f"{max(d['nos_vistos_24h']):.0f}" if d.get("nos_vistos_24h") else "—"
+        print(f"{dia:10} {len(bs):6} {len(val):9} {novas:5} {maior:10.1f}% {hs(sum(h) / len(h)) if h else '—':>11} "
+              f"{lig:>11} {vis:>10}")
 
-    print(f"\nMoradas mais recentes (1.º bloco pago):")
+    tip = blocos[-1]["altura"]
+    total = sum(valor.values())
+    print(f"\nRanking das carteiras (blocos 1 a {tip}; cada linha é um endereço, e uma carteira pode ter vários):")
+    print(f"{'#':>3} {'blocos':>6} {'PQCH':>11} {'parte':>6} {'1.º bloco':>9} {'último':>7}  carteira")
+    for i, (ad, v) in enumerate(valor.most_common(a.ranking), 1):
+        print(f"{i:3} {nblocos[ad]:6} {v:11,.2f} {100 * v / total:5.1f}% {primeiro[ad]['altura']:9} "
+              f"{ultimo[ad]['altura']:7}  {curta(ad)}")
+
+    print(f"\nCarteiras mais recentes (1.º bloco pago):")
     for ad, b in sorted(primeiro.items(), key=lambda kv: -kv[1]["altura"])[:a.recentes]:
         print(f"  bloco {b['altura']:>7}  {utc(b['hora']).strftime('%Y-%m-%d %H:%M')}  {curta(ad)}")
     return 0
@@ -179,7 +223,8 @@ def main():
     ap.add_argument("--datadir", default="/var/lib/pqch-main")
     ap.add_argument("--rede", default="main", choices=["main", "testnet", "regtest"])
     ap.add_argument("--dias", type=int, default=14, help="relatório: quantos dias mostrar")
-    ap.add_argument("--recentes", type=int, default=10, help="relatório: quantas moradas recentes mostrar")
+    ap.add_argument("--recentes", type=int, default=10, help="relatório: quantas carteiras recentes mostrar")
+    ap.add_argument("--ranking", type=int, default=30, help="relatório: quantas carteiras mostrar no ranking")
     a = ap.parse_args()
     if a.acao == "atualizar":
         atualizar(a, No(a.cli, a.datadir, a.rede))
