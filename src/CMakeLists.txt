@@ -154,6 +154,7 @@ add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
   script/parsing.cpp
   script/bip39.cpp
   script/p2mr.cpp
+  script/p2mr_models.cpp
   script/sign.cpp
   script/signingprovider.cpp
   script/solver.cpp

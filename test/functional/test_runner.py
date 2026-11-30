@@ -321,6 +321,7 @@ BASE_SCRIPTS = [
     'wallet_pqch_recovery.py',
     'wallet_pqch_recovery_words.py',
     'wallet_pqch_lightwallet.py',
+    'wallet_pqch_models.py',
     'wallet_pqch_vault.py',
     'feature_pqch_mldsa_emergency.py',
     'feature_pqch_header_checkpoints.py',
