@@ -34,7 +34,36 @@ class Api(base: String) {
         return body
     }
 
-    fun get(path: String): String = read(open(path))
+    /**
+     * GET with a gentle pace (at most ~8 requests a second, under the server's per-address limit) and, when the
+     * server is busy (429 too many requests, 503), up to 4 retries waiting 1, 2, 4 and 8 seconds.
+     */
+    fun get(path: String): String {
+        var wait = 1_000L
+        repeat(4) {
+            pace()
+            val c = open(path)
+            val code = c.responseCode
+            if (code != 429 && code != 503) return read(c)
+            c.disconnect()
+            Thread.sleep(wait)
+            wait *= 2
+        }
+        pace()
+        return read(open(path))
+    }
+
+    private companion object {
+        const val MIN_GAP_MS = 125L
+        private val lock = Any()
+        private var last = 0L
+
+        fun pace() = synchronized(lock) {
+            val d = last + MIN_GAP_MS - System.currentTimeMillis()
+            if (d > 0) Thread.sleep(d)
+            last = System.currentTimeMillis()
+        }
+    }
 
     /** Broadcasts a signed transaction; returns its txid. */
     fun broadcast(hex: String): String {

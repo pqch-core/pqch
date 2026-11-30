@@ -99,13 +99,13 @@ class WalletSync(private val keys: Keys, private val api: Api, private val coinb
                 val txid = u.getString("txid")
                 val status = u.getJSONObject("status")
                 val confirmed = status.optBoolean("confirmed")
-                val tx = txs[txid] ?: JSONObject(api.get("/tx/$txid")).also { txs[txid] = it }
-                val coinbase = isCoinbase(tx)
                 val depth = if (confirmed) tip - status.getInt("block_height") + 1 else 0
-                coins.add(
-                    Coin(txid, u.getInt("vout"), u.getLong("value"), branch, index, confirmed,
-                        immature = coinbase && depth < coinbaseMaturity)
-                )
+                // Only a coin younger than the coinbase maturity can be immature: just for those, look at the
+                // transaction (one request each). A miner's address holds one coin per block found, so asking for
+                // every coin made hundreds of requests and the server answered 429 (too many requests).
+                val immature = confirmed && depth < coinbaseMaturity &&
+                    isCoinbase(txs[txid] ?: JSONObject(api.get("/tx/$txid")).also { txs[txid] = it })
+                coins.add(Coin(txid, u.getInt("vout"), u.getLong("value"), branch, index, confirmed, immature = immature))
             }
         }
 
