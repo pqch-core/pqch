@@ -322,6 +322,19 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   (falhou na âncora na noite do lançamento e foi apagada à mão em todos os nós). A versão continua a ser
   confirmada por `binarios` e `arrancar-no`.
 
+- **Carteira Android 1.0.1: juntar moedas (consolidação).** Uma morada de mineração recebe uma moeda por
+  bloco (centenas por dia com o pool). Enviar a partir dela junta muitas entradas, e cada assinatura pós-quântica
+  ocupa vários kB: a transação fica grande e cara, ou passa do tamanho padrão. A 1.0.1 deve ter «Juntar moedas»:
+  enviar as moedas maduras para uma morada própria em várias transações de tamanho razoável (por exemplo, até
+  50 entradas cada), com a taxa mostrada antes de confirmar. Pedido a 30 nov. 2026.
+- **Carteira Android 1.0.1: sincronização mais leve** (feito em `05b2df1`, falta a versão assinada). Só pede a
+  transação de uma moeda enquanto ela pode estar imatura (menos de 720 blocos); pedidos à API a ~8 por segundo, e
+  novas tentativas com espera em 429/503. Antes, ao abrir, a carteira de um minerador fazia centenas de pedidos.
+- **Limites do servidor ajustados a 30 nov. 2026:** nginx de entrada na âncora com a API a 20 pedidos/s por IP e
+  folga 200 (era 10 e 40; `instalar_vps_entrada.sh`, pqch-explorer `65ffae535`); electrs com `--utxos-limit 50000`
+  (era 500; `instalar_servidor.sh`, pqch-explorer `205b19616`). Em casa, o telemóvel, o quiosque e o navegador
+  saem pelo mesmo IP público e somam no mesmo limite.
+
 ## Incidentes depois do lançamento
 
 - **28 nov. 2026, 21:53–22:09 UTC: explorador parado no bloco 2727.** A rede, os nós e o electrs estavam em dia
