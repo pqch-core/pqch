@@ -330,6 +330,11 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
 - **Carteira Android 1.0.1: sincronização mais leve** (feito em `05b2df1`, falta a versão assinada). Só pede a
   transação de uma moeda enquanto ela pode estar imatura (menos de 720 blocos); pedidos à API a ~8 por segundo, e
   novas tentativas com espera em 429/503. Antes, ao abrir, a carteira de um minerador fazia centenas de pedidos.
+- **Carteira Android 1.0.1: contas partilhadas (cofre, herança, família 2 de 3).** Só código de carteira, sem
+  mudança de consenso; ver [MODELOS.md](MODELOS.md). Núcleo e teste contra o nó (`wallet_pqch_models.py`) feitos
+  em `4c3053a`; ecrãs da app no commit seguinte. Falta: testar na testnet com três telemóveis (cofre, herança com
+  o prazo curto de teste, família com pedido partilhado por mensagem) e a revisão de segurança. Decidido a
+  30 nov. 2026 entrar na 1.0.1.
 - **Limites do servidor ajustados a 30 nov. 2026:** nginx de entrada na âncora com a API a 20 pedidos/s por IP e
   folga 200 (era 10 e 40; `instalar_vps_entrada.sh`, pqch-explorer `65ffae535`); electrs com `--utxos-limit 50000`
   (era 500; `instalar_servidor.sh`, pqch-explorer `205b19616`). Em casa, o telemóvel, o quiosque e o navegador

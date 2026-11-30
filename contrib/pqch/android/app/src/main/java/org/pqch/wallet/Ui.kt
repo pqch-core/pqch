@@ -99,7 +99,19 @@ fun App(m: AppModel) {
     val s = m.screen
     val inside = s is Screen.Receive || s is Screen.Send || s is Screen.Review || s is Screen.Sent ||
         s is Screen.Settings || s is Screen.RevealWords
-    BackHandler(enabled = inside) { m.go(Screen.Home) }
+    BackHandler(enabled = inside || s is Screen.Accounts) { m.go(Screen.Home) }
+    val inAccounts = s is Screen.MyKeyCard || s is Screen.NewAccount || s is Screen.JoinAccount || s is Screen.ContractCreated || s is Screen.Account
+    BackHandler(enabled = inAccounts) { m.go(Screen.Accounts) }
+    BackHandler(enabled = s is Screen.AccountReceive || s is Screen.AccountSend || s is Screen.AccountReview || s is Screen.ShareRequest || s is Screen.SignRequest) {
+        when (s) {
+            is Screen.AccountReceive -> m.go(Screen.Account(s.id))
+            is Screen.AccountSend -> m.go(Screen.Account(s.id))
+            is Screen.AccountReview -> m.go(Screen.Account(s.id))
+            is Screen.ShareRequest -> m.go(Screen.Account(s.id))
+            is Screen.SignRequest -> m.go(Screen.Account(s.id))
+            else -> {}
+        }
+    }
     BackHandler(enabled = s is Screen.ShowNewWords || s is Screen.VerifyWords || s is Screen.Restore ||
         (s is Screen.SetPin && !m.vault.hasWallet)) { m.go(Screen.Welcome) }
 
@@ -118,6 +130,17 @@ fun App(m: AppModel) {
             is Screen.Sent -> SentScreen(m, s.txid)
             Screen.Settings -> SettingsScreen(m)
             Screen.RevealWords -> RevealScreen(m)
+            Screen.Accounts -> AccountsScreen(m)
+            is Screen.MyKeyCard -> MyKeyCardScreen(m, s)
+            is Screen.NewAccount -> NewAccountScreen(m, s)
+            Screen.JoinAccount -> JoinAccountScreen(m)
+            is Screen.ContractCreated -> ContractCreatedScreen(m, s)
+            is Screen.Account -> AccountScreen(m, s)
+            is Screen.AccountReceive -> AccountReceiveScreen(m, s)
+            is Screen.AccountSend -> AccountSendScreen(m, s)
+            is Screen.AccountReview -> AccountReviewScreen(m, s)
+            is Screen.ShareRequest -> ShareRequestScreen(m, s)
+            is Screen.SignRequest -> SignRequestScreen(m, s)
         }
         if (m.busy) {
             Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
@@ -385,7 +408,11 @@ fun HomeScreen(m: AppModel) {
                 shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Violet, contentColor = Color.White),
             ) { Text("Send", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { m.go(Screen.Accounts) }, enabled = st != null, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+        ) { Text("Shared accounts · vault, inheritance, family", color = Ink, fontSize = 14.sp) }
+        Spacer(Modifier.height(4.dp))
         TextButton(onClick = { m.refresh() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("↻ Refresh", color = Muted) }
 
         Text("Transactions", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))

@@ -4,6 +4,7 @@
 
 package org.pqch.wallet
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -36,7 +37,13 @@ class MainActivity : ComponentActivity() {
         // No screenshots, no screen recording, no preview in the recent apps list: the words and
         // balances are never captured.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        model = AppModel(Vault(applicationContext))
+        model = AppModel(Vault(applicationContext), ModelStore(applicationContext))
+        // Key cards, contracts and payment requests are long texts: they go out through the phone's
+        // share menu (messages, e-mail…). They hold no secret.
+        model.share = { text ->
+            model.sharing = true
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+        }
         model.launchScanner = {
             scanLauncher.launch(
                 ScanOptions()
@@ -53,13 +60,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.checkScanTimeout()
+        model.sharing = false
     }
 
     override fun onStop() {
         super.onStop()
         // Leaving the app locks the wallet: the words are forgotten until the PIN is entered again.
         // Opening the QR reader is not leaving the app.
-        if (!model.scanning) model.lock()
+        if (!model.scanning && !model.sharing) model.lock()
     }
 }
 
@@ -84,9 +92,22 @@ sealed interface Screen {
     data class Sent(val txid: String) : Screen
     data object Settings : Screen
     data object RevealWords : Screen
+
+    // Shared accounts (Models.kt, ModelsUi.kt)
+    data object Accounts : Screen
+    data class MyKeyCard(val card: String, val fingerprint: String, val index: Int) : Screen
+    data class NewAccount(val type: ModelType) : Screen
+    data object JoinAccount : Screen
+    data class ContractCreated(val account: ModelAccount) : Screen
+    data class Account(val id: String) : Screen
+    data class AccountReceive(val id: String) : Screen
+    data class AccountSend(val id: String, val mode: SpendMode) : Screen
+    data class AccountReview(val id: String, val mode: SpendMode, val result: JSONObject) : Screen
+    data class ShareRequest(val id: String, val result: JSONObject) : Screen
+    data class SignRequest(val id: String) : Screen
 }
 
-class AppModel(val vault: Vault) {
+class AppModel(val vault: Vault, val models: ModelStore) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     var screen by mutableStateOf<Screen>(if (vault.hasWallet) Screen.Unlock else Screen.Welcome)
@@ -173,6 +194,8 @@ class AppModel(val vault: Vault) {
     fun lock() {
         keys = null
         state = null
+        accountStates = emptyMap()
+        requestPreview = null
         if (vault.hasWallet) go(Screen.Unlock)
     }
 
@@ -286,8 +309,165 @@ class AppModel(val vault: Vault) {
 
     fun wipe() {
         vault.wipe()
+        models.wipe()
+        accountStates = emptyMap()
         keys = null
         state = null
         go(Screen.Welcome)
+    }
+    // ---------- shared accounts (vault, inheritance, family) ----------
+
+    var share: (String) -> Unit = {}
+    /** The share menu is open: like the QR reader, it is not leaving the app. */
+    var sharing = false
+    var accountStates by mutableStateOf<Map<String, ModelState>>(emptyMap())
+    var requestPreview by mutableStateOf<JSONObject?>(null)
+
+    fun accounts(): List<ModelAccount> = models.list(vault.network)
+    fun account(id: String): ModelAccount? = accounts().firstOrNull { it.id == id }
+
+    fun showMyCard() = task {
+        val k = keys ?: return@task
+        val index = models.nextCard(vault.network)
+        val c = withContext(Dispatchers.Default) { ModelCore.keyCard(k, index) }
+        go(Screen.MyKeyCard(c.getString("card"), c.getString("fingerprint"), index))
+    }
+
+    fun createAccount(type: ModelType, label: String, others: List<String>, waitDays: Int?) = task {
+        val k = keys ?: return@task
+        val network = vault.network
+        val account = withContext(Dispatchers.Default) {
+            val index = models.nextCard(network)
+            val mine = ModelCore.keyCard(k, index).getString("card")
+            val created = ModelCore.create(type, listOf(mine) + others.map { it.trim() }, waitDays)
+            val info = ModelCore.info(created.getString("contract"), k)
+            models.cardUsed(network, index)
+            saveAccount(label, created.getString("contract"), info)
+        }
+        go(Screen.ContractCreated(account))
+    }
+
+    fun joinAccount(label: String, contract: String) = task {
+        val k = keys ?: return@task
+        val account = withContext(Dispatchers.Default) {
+            val info = ModelCore.info(contract.trim(), k)
+            if (info.getJSONArray("mine").length() == 0) {
+                throw CoreException("None of the key cards in this contract comes from this wallet. Send your key card from this phone (same network) to whoever makes the account, then add the contract they send back.")
+            }
+            saveAccount(label, contract.trim(), info)
+        }
+        openAccount(account.id)
+    }
+
+    private fun saveAccount(label: String, contract: String, info: JSONObject): ModelAccount {
+        val type = ModelType.of(info.getString("type"))
+        val mine = info.getJSONArray("mine").let { m -> (0 until m.length()).map { m.getInt(it) } }
+        val cards = info.getJSONArray("cards")
+        for (p in mine) models.cardUsed(vault.network, cards.getJSONObject(p).getInt("index"))
+        val account = ModelAccount(
+            id = info.getString("id"), type = type, label = label.ifBlank { type.title }, contract = contract,
+            fingerprint = info.getString("fingerprint"), mine = mine, waitSeconds = info.optLong("wait_seconds"),
+        )
+        models.save(vault.network, account)
+        return account
+    }
+
+    fun removeAccount(id: String) {
+        models.remove(vault.network, id)
+        accountStates = accountStates - id
+        go(Screen.Accounts)
+    }
+
+    fun openAccount(id: String) {
+        go(Screen.Account(id))
+        refreshAccount(id)
+    }
+
+    fun refreshAccount(id: String) = task { refreshAccountNow(id) }
+
+    private suspend fun refreshAccountNow(id: String) {
+        val a = account(id) ?: return
+        val api = this.api
+        val needFees = fees == null
+        val (st, f) = withContext(Dispatchers.IO) { ModelSync(a, api).sync() to (if (needFees) fetchFees(api) else null) }
+        accountStates = accountStates + (id to st)
+        if (f != null) fees = f
+    }
+
+    fun accountSpend(a: ModelAccount, mode: SpendMode, to: String, amount: Long?, sendAll: Boolean, feeRate: Double, cosigner: Int) = task {
+        val k = keys ?: return@task
+        val st = accountStates[a.id] ?: throw CoreException("Refresh the account first.")
+        val now = System.currentTimeMillis() / 1000
+        val coins = when (mode) {
+            // Only the coins whose waiting time is over: the network refuses the others.
+            SpendMode.CLAIM -> st.coins.filter { it.confirmed && it.time != null && it.time + a.waitSeconds + CLAIM_MARGIN <= now }
+            SpendMode.RESCUE, SpendMode.RENEW -> st.coins.filter { it.confirmed }
+            else -> st.coins
+        }
+        if (coins.isEmpty()) throw CoreException("No coins to spend yet.")
+        val destination = when (mode) {
+            SpendMode.RENEW -> st.receiveAddress
+            SpendMode.RESCUE, SpendMode.CLAIM -> state?.receiveAddress?.takeIf { it.isNotEmpty() }
+                ?: throw CoreException("Refresh this wallet's own balance first (its address receives the coins).")
+            else -> to
+        }
+        val signers = when (mode) {
+            SpendMode.PAY, SpendMode.RENEW -> listOf(0)
+            SpendMode.RESCUE, SpendMode.CLAIM -> listOf(1)
+            SpendMode.PROPOSE -> listOf(a.me, cosigner)
+        }
+        val request = JSONObject()
+            .put("contract", a.contract)
+            .put("signers", org.json.JSONArray(signers))
+            .put("utxos", org.json.JSONArray(coins.map {
+                JSONObject().put("txid", it.txid).put("vout", it.vout).put("value", it.value).put("index", it.index)
+            }))
+            .put("to", destination)
+            .put("fee_rate", feeRate)
+            // Change goes one address after the one shown for receiving.
+            .put("change_index", st.nextIndex + 1)
+            .put("send_all", sendAll)
+            .put("recovery", vault.mldsaDisabled)
+        if (!sendAll) request.put("amount", amount ?: throw CoreException("Enter the amount."))
+        val result = withContext(Dispatchers.Default) { ModelCore.spend(k, request) }
+        if (result.optBoolean("complete")) go(Screen.AccountReview(a.id, mode, result)) else go(Screen.ShareRequest(a.id, result))
+    }
+
+    fun previewRequest(id: String, text: String) = task {
+        val k = keys ?: return@task
+        val a = account(id) ?: return@task
+        requestPreview = withContext(Dispatchers.Default) { ModelCore.requestInfo(a.contract, text.trim(), k) }
+    }
+
+    fun signRequest(id: String, text: String) = task {
+        val k = keys ?: return@task
+        val a = account(id) ?: return@task
+        val result = withContext(Dispatchers.Default) { ModelCore.requestSign(a.contract, text.trim(), k) }
+        requestPreview = null
+        if (result.optBoolean("complete")) go(Screen.AccountReview(id, SpendMode.PROPOSE, result)) else go(Screen.ShareRequest(id, result))
+    }
+
+    fun broadcastAccount(id: String, hex: String) = task {
+        val api = this.api
+        val txid = try {
+            withContext(Dispatchers.IO) { api.broadcast(hex) }
+        } catch (e: ApiException) {
+            val msg = e.message ?: ""
+            when {
+                msg.contains("non-BIP68-final") -> throw CoreException("The network says the waiting time is not over yet for these coins. Try again later.")
+                msg.contains(MLDSA_DISABLED) -> {
+                    vault.mldsaDisabled = true
+                    throw CoreException(RECOVERY_NOTICE.substringBefore(" Check") + " Prepare the payment again.")
+                }
+                else -> throw e
+            }
+        }
+        go(Screen.Sent(txid))
+        try {
+            refreshAccountNow(id)
+            refreshNow()
+        } catch (e: Exception) {
+            // the payment went out; balances update on the next refresh
+        }
     }
 }
