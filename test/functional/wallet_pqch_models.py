@@ -238,7 +238,7 @@ class PQCHModelsTest(BitcoinTestFramework):
         assert done["complete"]
         assert_equal(done["signed_by"], [0, 2])
         witness = node.decoderawtransaction(done["hex"])["vin"][0]["txinwitness"]
-        assert_equal(len(witness), 6)  # 2 × (Schnorr + ML-DSA), script, control block
+        assert_equal(len(witness), 6)  # 2 x (Schnorr + ML-DSA), script, control block
         self.send(done)
         assert_equal(self.miner.getreceivedbyaddress(to), 3)
 
