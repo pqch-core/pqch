@@ -134,7 +134,7 @@ fun MyKeyCardScreen(m: AppModel, s: Screen.MyKeyCard) {
     Page("My key card", m, back = { m.go(Screen.Accounts) }) {
         Note("Send this card to the person making the account (message, e-mail…). It holds only public keys: it cannot spend anything.")
         Fingerprint("CARD FINGERPRINT", s.fingerprint)
-        Warning("Read the fingerprint to them by phone or in person: the card they paste must show the same one. That way nobody can swap it on the way.")
+        Warning("When the account is made, check by phone or in person that you both see the same ACCOUNT fingerprint. That way nobody can swap a card on the way.")
         CopyShare(m, s.card, "key card")
         Note("Card number ${s.index} of this wallet. Each account uses a new card, so your accounts cannot be linked to each other.")
     }

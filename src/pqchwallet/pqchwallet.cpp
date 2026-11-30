@@ -858,6 +858,15 @@ UniValue ContractSpend(const UniValue& p)
         return EstimateVSizeWitness(k, outs, witness_size);
     })};
 
+    {
+        // Each input of a shared account carries 4 to 16 kB of signatures: too many coins make a
+        // transaction the nodes do not relay.
+        std::vector<CTxOut> outs{CTxOut(plan.pay, to)};
+        if (plan.change > 0) outs.emplace_back(plan.change, change_script);
+        if (EstimateVSizeWitness(plan.used, outs, witness_size) * WITNESS_SCALE_FACTOR > MAX_STANDARD_TX_WEIGHT) {
+            throw Error(strprintf("too many coins for one payment (%d): send a smaller amount first, or move part of the coins in several payments", plan.used));
+        }
+    }
     const models::Leaf& leaf{trees_by_index.begin()->second.leaves[leaf_pos]};
     CMutableTransaction mtx;
     mtx.version = 2;
