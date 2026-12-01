@@ -16,6 +16,7 @@ ainda não é público, por isso adiar não custa nada.
 |---|---|---|
 | Âncora (Hostinger) | `ssh root@187.127.89.83` | nó público da rede principal, rede do pool (29340), stratum público (29341); **não mina** |
 | VPS pública (Hostinger) | `ssh root@72.61.20.80` | nó público da rede principal; site pqch.org |
+| Terceira semente (Hostinger, desde 1 dez. 2026) | `ssh root@88.222.220.65` | nó público da rede principal (`pqchd-main`, CPU limitada a 60% de 1 núcleo, `Nice=10`); **partilha a máquina com a demonstração do Movatic WMS (Docker + Caddy), que tem prioridade**; **não mina** (os termos da Hostinger proíbem minerar); sem testnet |
 | Servidor do explorador (casa) | `ssh pqch_explorer@192.168.1.155` | explorador e API `explorer.pqch.org` |
 | Kali (casa) | conforme `TESTNET.md` | verificar os binários antes de os instalar nos servidores |
 | Server de casa | `ssh server@192.168.1.164` | minera a testnet até às 23:00; depois **minera a rede principal** pelo pool (`minerar_rede_principal.sh`) |
@@ -335,6 +336,11 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   em `4c3053a`; ecrãs da app no commit seguinte. Falta: testar na testnet com três telemóveis (cofre, herança com
   o prazo curto de teste, família com pedido partilhado por mensagem) e a revisão de segurança. Decidido a
   30 nov. 2026 entrar na 1.0.1.
+- **Terceira semente da rede principal (1 dez. 2026):** `88.222.220.65:29333` entra nas sementes fixas
+  (`contrib/seeds/nodes_main.txt` → `src/chainparamsseeds.h`). Instalada com os binários assinados da 1.0.0 e
+  `instalar_rede_principal.sh preparar 88.222.220.65 60%`; sincronizou a cadeia toda (6 799 blocos) em ~15 minutos
+  com a CPU da VPS em ~41% (nó + WMS), porta 29333 confirmada de fora. Os nós 1.0.0 já a encontram pelas outras
+  sementes; a partir da 1.0.1 um nó novo tem três portas de entrada.
 - **Limites do servidor ajustados a 30 nov. 2026:** nginx de entrada na âncora com a API a 20 pedidos/s por IP e
   folga 200 (era 10 e 40; `instalar_vps_entrada.sh`, pqch-explorer `65ffae535`); electrs com `--utxos-limit 50000`
   (era 500; `instalar_servidor.sh`, pqch-explorer `205b19616`). Em casa, o telemóvel, o quiosque e o navegador

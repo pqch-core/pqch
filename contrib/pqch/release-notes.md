@@ -12,7 +12,7 @@
 - Block reward 7 PQCH, a block about every minute, halving every 4,207,000 blocks. Difficulty starts at the
   easiest target and adjusts on every block (ASERT, half-life 4 hours).
 - Ports: 29333 (P2P) and 29332 (RPC, only on 127.0.0.1 by default). The node finds the network through
-  two seed nodes, 187.127.89.83 and 72.61.20.80; there are no DNS seeds yet.
+  three seed nodes, 187.127.89.83, 72.61.20.80 and 88.222.220.65; there are no DNS seeds yet.
 - Explorer and the API for the Android wallet: https://explorer.pqch.org. Pool: the public pool node
   187.127.89.83, pool network port 29340, stratum port 29341 (PQCH-Qt, Mining tab, "Pool").
 - The testnet keeps running with the same chain; 0.3.7 and 1.0.0 nodes follow it alike.

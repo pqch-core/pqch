@@ -1,4 +1,5 @@
 # PQCH main network: public nodes run by the project (contrib/pqch/TESTNET.md, same machines as the
-# testnet seeds). Replaced Bitcoin's list on 23 Nov 2026.
+# testnet seeds). Replaced Bitcoin's list on 23 Nov 2026; 88.222.220.65 added on 1 Dec 2026 (main network only).
 187.127.89.83:29333
 72.61.20.80:29333
+88.222.220.65:29333
