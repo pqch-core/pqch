@@ -287,13 +287,16 @@ def rede():
         "blocos_24h": len(ult24),
         "nossos_blocos_24h": nossos24,
         "maior_parte_24h": round(100.0 * maior24.most_common(1)[0][1] / len(ult24), 1) if ult24 else None,
+        "maior_carteira_24h": curta(maior24.most_common(1)[0][0]) if ult24 else None,
+        "maior_nossa_24h": bool(ult24) and maior24.most_common(1)[0][0] == minha,
         "pqch_minerados": round(total, 2) if valor else 0,
         "dias": [{"dia": k, "blocos": v["blocos"], "carteiras": len(v["carteiras"]), "novas": v["novas"],
                   "nossos": v["nossos"]} for k, v in list(dias.items())[-30:]],
         "historico": [{"hora": r["hora_utc"], "hashrate": float(r["hashrate_hs"] or 0),
                        "nos": float(r["nos_ligados"]) if r.get("nos_ligados") else None}
                       for r in resumos[-24 * 14:]],
-        "ranking": [{"carteira": curta(ad), "nossa": ad == minha, "blocos": nblocos[ad], "pqch": round(v, 2),
+        "ranking": [{"carteira": curta(ad), "nossa": ad == minha, "blocos": nblocos[ad], "blocos_24h": maior24[ad],
+                     "parte_24h": round(100.0 * maior24[ad] / len(ult24), 1) if ult24 else 0, "pqch": round(v, 2),
                      "parte": round(100.0 * v / total, 1), "primeiro": primeiro[ad][0], "ultimo": ultimo[ad][0],
                      "parada": (agora - ultimo[ad][1]) > 6 * 3600}
                     for ad, v in valor.most_common(15)],

@@ -73,6 +73,7 @@
   th:first-child, td:first-child, th.l, td.l { text-align: left; }
   tr.nossa td { background: #2a1a10; } tr.nossa td.l { color: #ffb48a; font-weight: 600; }
   td.parada { color: var(--text-muted); }
+  td.maior { color: #fbbf24; font-weight: 600; }
   .muted { color: var(--text-muted); }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
@@ -225,7 +226,8 @@ function alertas() {
     }
   }
   if (REDE && REDE.maior_parte_24h != null && REDE.maior_parte_24h > limite("concentracao_pct", 50))
-    add("warning", `rede: uma carteira fez ${REDE.maior_parte_24h}% dos blocos nas últimas 24 h`);
+    add("warning", REDE.maior_nossa_24h ? `rede: a nossa carteira fez ${REDE.maior_parte_24h}% dos blocos nas últimas 24 h`
+      : `rede: a carteira ${REDE.maior_carteira_24h || "?"} fez ${REDE.maior_parte_24h}% dos blocos nas últimas 24 h`);
   return out;
 }
 
@@ -421,9 +423,9 @@ function desenharRede() {
     (v, longo) => longo ? hs(v) : (v >= 1e3 ? +(v / 1e3).toFixed(1) + " k" : Math.round(v)),
     (s, longo) => longo ? s + " UTC" : s.slice(5, 10) + " " + s.slice(11, 13) + "h");
   graficoBarras($("graf-carteiras"), REDE.dias.slice(-14).map((d) => ({ x: d.dia, y: d.carteiras, novas: d.novas })), "var(--series-1)");
-  $("ranking").innerHTML = "<tr><th>#</th><th class='l'>Carteira</th><th>Blocos</th><th>PQCH</th><th>Parte</th><th>1.º bloco</th><th>Último</th></tr>" +
+  $("ranking").innerHTML = "<tr><th>#</th><th class='l'>Carteira</th><th>Blocos</th><th>PQCH</th><th>Parte</th><th title="blocos nas últimas 24 h e parte desses blocos">24 h</th><th>1.º bloco</th><th>Último</th></tr>" +
     REDE.ranking.map((r, i) => `<tr class="${r.nossa ? "nossa" : ""}"><td>${i + 1}</td><td class="l">${esc(r.nossa ? "a nossa (…" + r.carteira.slice(-6) + ")" : r.carteira)}</td>` +
-      `<td>${num(r.blocos)}</td><td>${num(r.pqch)}</td><td>${r.parte}%</td><td>${num(r.primeiro)}</td>` +
+      `<td>${num(r.blocos)}</td><td>${num(r.pqch)}</td><td>${r.parte}%</td><td class="${r.carteira === REDE.maior_carteira_24h ? "maior" : ""}">${r.blocos_24h != null ? num(r.blocos_24h) + " · " + r.parte_24h + "%" : "—"}</td><td>${num(r.primeiro)}</td>` +
       `<td class="${r.parada ? "parada" : ""}" title="${r.parada ? "sem blocos há mais de 6 h" : ""}">${num(r.ultimo)}${r.parada ? " ·" : ""}</td></tr>`).join("");
   $("dias").innerHTML = "<tr><th class='l'>Dia</th><th>Blocos</th><th>Carteiras</th><th>Novas</th><th>Nossos</th></tr>" +
     REDE.dias.slice(-7).reverse().map((d) => `<tr><td class="l">${d.dia}</td><td>${num(d.blocos)}</td><td>${d.carteiras}</td><td>${d.novas}</td><td>${num(d.nossos)}</td></tr>`).join("");
