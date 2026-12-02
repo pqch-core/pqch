@@ -12,7 +12,8 @@ Só lê a blockchain pelo pqch-cli: não mexe em carteiras nem precisa de chaves
                                   e as carteiras mais recentes
 
 Ficheiros (em --dados, por omissão /var/lib/pqch-crescimento):
-  blocos.csv   altura, hora (UTC), hash, e as moradas pagas na coinbase com o valor (morada=PQCH;...)
+  blocos.csv   altura, hora (UTC), hash, as moradas pagas na coinbase com o valor (morada=PQCH;...) e txs, as
+               transações do bloco além da coinbase (os pagamentos entre pessoas)
   resumo.csv   uma linha por execução: altura, hashrate da rede, ligações do nó, nós da rede (só contagens,
                sem endereços), moradas e blocos
 
@@ -54,7 +55,9 @@ def ler_blocos(caminho):
                 for par in filter(None, r["pagos"].split(";")):
                     a, v = par.split("=")
                     pagos[a] = float(v)
-                linhas.append({"altura": int(r["altura"]), "hora": int(r["hora"]), "hash": r["hash"], "pagos": pagos})
+                txs = r.get("txs")
+                linhas.append({"altura": int(r["altura"]), "hora": int(r["hora"]), "hash": r["hash"], "pagos": pagos,
+                               "txs": int(txs) if txs not in (None, "") else None})
     return linhas
 
 
@@ -62,9 +65,10 @@ def gravar_blocos(caminho, linhas):
     tmp = caminho + ".tmp"
     with open(tmp, "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["altura", "hora", "hash", "pagos"])
+        w.writerow(["altura", "hora", "hash", "pagos", "txs"])
         for b in linhas:
-            w.writerow([b["altura"], b["hora"], b["hash"], ";".join(f"{a}={v:.8f}" for a, v in sorted(b["pagos"].items()))])
+            w.writerow([b["altura"], b["hora"], b["hash"], ";".join(f"{a}={v:.8f}" for a, v in sorted(b["pagos"].items())),
+                        "" if b.get("txs") is None else b["txs"]])
     os.replace(tmp, caminho)
 
 
@@ -76,6 +80,10 @@ def atualizar(a, no):
     # Volta a ler os últimos blocos já gravados, para apanhar uma reorganização da cadeia.
     desde = max(1, (blocos[-1]["altura"] + 1 if blocos else 1) - REORG_MARGEM)
     blocos = [b for b in blocos if b["altura"] < desde]
+    # Ficheiros de antes da coluna txs: lê o número de transações dos cabeçalhos (rápido, uma vez só).
+    for b in blocos:
+        if b.get("txs") is None:
+            b["txs"] = int(no("getblockheader", b["hash"])["nTx"]) - 1
     for h in range(desde, tip + 1):
         bh = no("getblockhash", h)
         blk = no("getblock", bh, 2)
@@ -84,7 +92,7 @@ def atualizar(a, no):
             ad = o["scriptPubKey"].get("address")
             if ad and o["value"] > 0:
                 pagos[ad] += o["value"]
-        blocos.append({"altura": h, "hora": blk["time"], "hash": bh, "pagos": dict(pagos)})
+        blocos.append({"altura": h, "hora": blk["time"], "hash": bh, "pagos": dict(pagos), "txs": len(blk["tx"]) - 1})
     gravar_blocos(cam, blocos)
 
     agora = time.time()
@@ -122,6 +130,8 @@ def atualizar(a, no):
         "moradas_novas_24h": len(novas24),
         "blocos_24h": len(ultimas24),
         "pqch_minerados": round(sum(v for b in blocos for v in b["pagos"].values()), 8),
+        "transacoes_total": sum(b["txs"] or 0 for b in blocos),
+        "transacoes_24h": sum(b["txs"] or 0 for b in ultimas24),
     }
     cr = os.path.join(a.dados, "resumo.csv")
     antigas = list(csv.DictReader(open(cr, newline=""))) if os.path.exists(cr) else []
@@ -164,7 +174,9 @@ def relatorio(a):
                f"; ligações do nó: {r['ligacoes_entrada']} de entrada, {r['ligacoes_saida']} de saída")
         print(f"Último resumo ({r['hora_utc']} UTC): bloco {r['altura']}, rede a {hs(r['hashrate_hs'])}, "
               f"{r['moradas_ativas_24h']} carteiras ativas em 24 h ({r['moradas_novas_24h']} novas), "
-              f"{r['moradas_total']} desde o lançamento{nos}\n")
+              f"{r['moradas_total']} desde o lançamento{nos}"
+              + (f"; transações (além das coinbases): {r['transacoes_total']} desde o lançamento, "
+                 f"{r['transacoes_24h']} em 24 h" if r.get("transacoes_total") else "") + "\n")
 
     primeiro, ultimo = {}, {}
     nblocos, valor = collections.Counter(), collections.Counter()
@@ -186,7 +198,7 @@ def relatorio(a):
     print("Por dia (UTC). «nós ligados»: máximo de nós ligados a este nó; «nós vistos»: nós da rede vistos "
           "em 24 h, segundo este nó")
     print(f"{'dia':10} {'blocos':>6} {'carteiras':>9} {'novas':>5} {'maior parte':>11} {'hashrate':>11} "
-          f"{'nós ligados':>11} {'nós vistos':>10}")
+          f"{'nós ligados':>11} {'nós vistos':>10} {'transações':>10}")
     for dia, bs in list(dias.items())[-a.dias:]:
         val = collections.Counter()
         for b in bs:
@@ -199,7 +211,7 @@ def relatorio(a):
         lig = f"{max(d['nos_ligados']):.0f}" if d.get("nos_ligados") else "—"
         vis = f"{max(d['nos_vistos_24h']):.0f}" if d.get("nos_vistos_24h") else "—"
         print(f"{dia:10} {len(bs):6} {len(val):9} {novas:5} {maior:10.1f}% {hs(sum(h) / len(h)) if h else '—':>11} "
-              f"{lig:>11} {vis:>10}")
+              f"{lig:>11} {vis:>10} {sum(b['txs'] or 0 for b in bs):10}")
 
     tip = blocos[-1]["altura"]
     total = sum(valor.values())

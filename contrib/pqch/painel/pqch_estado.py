@@ -266,7 +266,8 @@ def rede():
                 for par in filter(None, r["pagos"].split(";")):
                     ad, v = par.split("=")
                     pagos[ad] = float(v)
-                blocos.append((int(r["altura"]), int(r["hora"]), pagos))
+                txs = r.get("txs")
+                blocos.append((int(r["altura"]), int(r["hora"]), pagos, int(txs) if txs not in (None, "") else 0))
     resumos = []
     cr = os.path.join(A.dados, "resumo.csv")
     if os.path.exists(cr):
@@ -280,10 +281,11 @@ def rede():
 
     valor, nblocos, primeiro, ultimo = collections.Counter(), collections.Counter(), {}, {}
     dias = collections.OrderedDict()
-    for h, t, pagos in blocos:
+    for h, t, pagos, txs in blocos:
         dia = datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d")
-        d = dias.setdefault(dia, {"blocos": 0, "carteiras": set(), "novas": 0, "nossos": 0})
+        d = dias.setdefault(dia, {"blocos": 0, "carteiras": set(), "novas": 0, "nossos": 0, "transacoes": 0})
         d["blocos"] += 1
+        d["transacoes"] += txs
         for ad, v in pagos.items():
             valor[ad] += v
             nblocos[ad] += 1
@@ -314,8 +316,12 @@ def rede():
         "maior_carteira_24h": curta(maior24.most_common(1)[0][0]) if ult24 else None,
         "maior_nossa_24h": bool(ult24) and maior24.most_common(1)[0][0] == minha,
         "pqch_minerados": round(total, 2) if valor else 0,
+        # Transações além das coinbases (pagamentos entre pessoas); blocos.csv antigos sem a coluna contam 0
+        # até a próxima atualização do pqch-crescimento preencher a coluna.
+        "transacoes_total": sum(b[3] for b in blocos),
+        "transacoes_24h": sum(b[3] for b in ult24),
         "dias": [{"dia": k, "blocos": v["blocos"], "carteiras": len(v["carteiras"]), "novas": v["novas"],
-                  "nossos": v["nossos"]} for k, v in list(dias.items())[-30:]],
+                  "nossos": v["nossos"], "transacoes": v["transacoes"]} for k, v in list(dias.items())[-30:]],
         "historico": [{"hora": r["hora_utc"], "hashrate": float(r["hashrate_hs"] or 0),
                        "nos": float(r["nos_ligados"]) if r.get("nos_ligados") else None}
                       for r in resumos[-24 * 14:]],

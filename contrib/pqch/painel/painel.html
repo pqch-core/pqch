@@ -111,6 +111,13 @@
     </div>
   </section>
 
+  <section>
+    <div class="panel">
+      <h2>Transações por dia (pagamentos, sem contar as recompensas dos blocos)</h2>
+      <div class="chart" id="graf-transacoes"></div>
+    </div>
+  </section>
+
   <section class="two">
     <div class="panel">
       <h2>Ranking das carteiras (desde o lançamento)</h2>
@@ -330,6 +337,8 @@ function desenharTiles() {
       ex && ex.no && ex.no.ramos ? `${ex.no.ramos.n_24h} ramo(s) de 1 bloco ou mais · inválidos: ${ex.no.ramos.invalidos_24h}` : ""],
     ["Carteiras ativas (24 h)", REDE ? num(REDE.carteiras_ativas_24h) : "—", REDE ? `${REDE.carteiras_novas_24h} novas · ${REDE.carteiras_total} desde o lançamento` : ""],
     ["Maior parte (24 h)", REDE && REDE.maior_parte_24h != null ? REDE.maior_parte_24h + "%" : "—", "a carteira com mais blocos"],
+    ["Transações (desde o lançamento)", REDE && REDE.transacoes_total != null ? num(REDE.transacoes_total) : "—",
+      REDE && REDE.transacoes_24h != null ? `${num(REDE.transacoes_24h)} nas últimas 24 h · sem as recompensas dos blocos` : ""],
   ];
   $("tiles").innerHTML = tiles.map(([k, v, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${esc(s)}</div></div>`).join("");
 }
@@ -398,7 +407,8 @@ function graficoLinha(el, pontos, cor, fmtY, fmtX) {
   svg.addEventListener("pointerleave", () => { tip.style.display = "none"; cx.setAttribute("visibility", "hidden"); cp.setAttribute("visibility", "hidden"); });
 }
 
-function graficoBarras(el, barras, cor) {
+function graficoBarras(el, barras, cor, dica) {
+  dica = dica || ((b) => `${esc(b.x)}<br><b>${b.y}</b> carteiras ativas · ${b.novas} novas`);
   const W = el.clientWidth || 400, H = 220, m = { l: 34, r: 10, t: 10, b: 26 };
   if (!barras.length) { el.innerHTML = '<p class="muted">Sem dados ainda.</p>'; return; }
   const [maxY, divs] = escala(Math.max(...barras.map((b) => b.y)), true);
@@ -416,7 +426,7 @@ function graficoBarras(el, barras, cor) {
   svg.querySelectorAll("rect[data-i]").forEach((rc) => {
     rc.addEventListener("pointerenter", () => {
       const b = barras[+rc.dataset.i], r = svg.getBoundingClientRect();
-      tip.innerHTML = `${esc(b.x)}<br><b>${b.y}</b> carteiras ativas · ${b.novas} novas`;
+      tip.innerHTML = dica(b);
       tip.style.display = "block";
       tip.style.left = Math.min(r.width - tip.offsetWidth - 4, (+rc.getAttribute("x")) * r.width / W) + "px";
       tip.style.top = "6px";
@@ -432,12 +442,14 @@ function desenharRede() {
     (v, longo) => longo ? hs(v) : (v >= 1e3 ? +(v / 1e3).toFixed(1) + " k" : Math.round(v)),
     (s, longo) => longo ? s + " UTC" : s.slice(5, 10) + " " + s.slice(11, 13) + "h");
   graficoBarras($("graf-carteiras"), REDE.dias.slice(-14).map((d) => ({ x: d.dia, y: d.carteiras, novas: d.novas })), "var(--series-1)");
+  graficoBarras($("graf-transacoes"), REDE.dias.slice(-30).map((d) => ({ x: d.dia, y: d.transacoes || 0, blocos: d.blocos })), "var(--series-1)",
+    (b) => `${esc(b.x)}<br><b>${num(b.y)}</b> transações em ${num(b.blocos)} blocos`);
   $("ranking").innerHTML = "<tr><th>#</th><th class='l'>Carteira</th><th>Blocos</th><th>PQCH</th><th>Parte</th><th title='blocos nas últimas 24 h e parte desses blocos'>24 h</th><th>1.º bloco</th><th>Último</th></tr>" +
     REDE.ranking.map((r, i) => `<tr class="${r.nossa ? "nossa" : ""}"><td>${i + 1}</td><td class="l">${esc(r.nossa ? "a nossa (…" + r.carteira.slice(-6) + ")" : r.carteira)}</td>` +
       `<td>${num(r.blocos)}</td><td>${num(r.pqch)}</td><td>${r.parte}%</td><td class="${r.carteira === REDE.maior_carteira_24h ? "maior" : ""}">${r.blocos_24h != null ? num(r.blocos_24h) + " · " + r.parte_24h + "%" : "—"}</td><td>${num(r.primeiro)}</td>` +
       `<td class="${r.parada ? "parada" : ""}" title="${r.parada ? "sem blocos há mais de 6 h" : ""}">${num(r.ultimo)}${r.parada ? " ·" : ""}</td></tr>`).join("");
-  $("dias").innerHTML = "<tr><th class='l'>Dia</th><th>Blocos</th><th>Carteiras</th><th>Novas</th><th>Nossos</th></tr>" +
-    REDE.dias.slice(-7).reverse().map((d) => `<tr><td class="l">${d.dia}</td><td>${num(d.blocos)}</td><td>${d.carteiras}</td><td>${d.novas}</td><td>${num(d.nossos)}</td></tr>`).join("");
+  $("dias").innerHTML = "<tr><th class='l'>Dia</th><th>Blocos</th><th>Carteiras</th><th>Novas</th><th>Nossos</th><th>Transações</th></tr>" +
+    REDE.dias.slice(-7).reverse().map((d) => `<tr><td class="l">${d.dia}</td><td>${num(d.blocos)}</td><td>${d.carteiras}</td><td>${d.novas}</td><td>${num(d.nossos)}</td><td>${num(d.transacoes || 0)}</td></tr>`).join("");
   $("recentes").innerHTML = "<tr><th class='l'>Carteira</th><th>Bloco</th><th>Quando (UTC)</th></tr>" +
     REDE.recentes.map((r) => `<tr><td class="l">${esc(r.carteira)}</td><td>${num(r.bloco)}</td><td>${new Date(r.hora * 1000).toISOString().slice(0, 16).replace("T", " ")}</td></tr>`).join("");
 }
