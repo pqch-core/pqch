@@ -195,7 +195,31 @@ def no():
             r["hashrate_rede"] = round(float(cli("getnetworkhashps", 120) or 0))
         except (TypeError, ValueError):
             r["hashrate_rede"] = None
+        r["ramos"] = ramos(info.get("blocks"))
     return r
+
+
+def ramos(altura, janela=1440):
+    """Ramos abandonados nas últimas `janela` alturas (~24 h): sinal de reorganizações.
+
+    Um ramo de 1 bloco é normal (dois mineradores acharam um bloco ao mesmo tempo). Mais do que isso
+    quer dizer que a cadeia foi reescrita para trás: com um minerador de mais de 50% é o primeiro
+    sinal de abuso. Os nós recusam reescrever mais de 60 blocos; um ramo maior fica como inválido.
+    """
+    tips = cli("getchaintips")
+    if not isinstance(tips, list) or altura is None:
+        return None
+    maior, n, invalidos, onde = 0, 0, 0, None
+    for t in tips:
+        if t.get("status") == "active" or t.get("height", 0) < altura - janela:
+            continue
+        if t.get("status") == "invalid":
+            invalidos += 1
+            continue
+        n += 1
+        if t.get("branchlen", 0) > maior:
+            maior, onde = t.get("branchlen", 0), t.get("height")
+    return {"maior_24h": maior, "n_24h": n, "invalidos_24h": invalidos, "altura_maior": onde}
 
 
 def url_texto(url):

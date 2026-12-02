@@ -219,6 +219,13 @@ function alertas() {
       for (const [svc, st] of Object.entries(x.servicos || {})) if (st !== "active") add("critical", `explorador: serviço ${svc} ${st}`);
       if (no && no.blocos != null && x.backend != null && no.blocos - x.backend > 2) add("critical", `explorador: a página está parada no bloco ${x.backend} (o nó vai no ${no.blocos})`);
       if (no && no.blocos != null && x.electrs != null && no.blocos - x.electrs > 2) add("warning", `explorador: o índice (electrs) está atrasado (${x.electrs})`);
+      const ra = no && no.ramos;
+      if (ra) {
+        const lim = limite("reorganizacao_blocos", 2);
+        if (ra.maior_24h > lim) add("critical", `rede: reorganização de ${ra.maior_24h} blocos nas últimas 24 h (ramo abandonado no bloco ${ra.altura_maior}). Alguém reescreveu a cadeia: esperar 60 confirmações nos pagamentos`);
+        else if (ra.maior_24h >= 2) add("warning", `rede: reorganização de ${ra.maior_24h} blocos nas últimas 24 h (ramo no bloco ${ra.altura_maior})`);
+        if (ra.invalidos_24h > 0) add("warning", `rede: ${ra.invalidos_24h} ramo(s) inválido(s) nas últimas 24 h (blocos recusados pelo nó)`);
+      }
       if (no && no.ultimo_bloco_ha_s != null) {
         if (no.ultimo_bloco_ha_s > limite("bloco_parado_critico_min", 30) * 60) add("critical", `rede: nenhum bloco há ${dur(no.ultimo_bloco_ha_s)}`);
         else if (no.ultimo_bloco_ha_s > limite("bloco_parado_aviso_min", 10) * 60) add("warning", `rede: nenhum bloco há ${dur(no.ultimo_bloco_ha_s)}`);
@@ -319,6 +326,8 @@ function desenharTiles() {
     ["Força da rede", hs(rede), rede && nosso ? `somos ~${(100 * nosso / rede).toFixed(1)}% da rede` : "estimativa do nó (120 blocos)"],
     ["Os nossos blocos (24 h)", REDE ? num(REDE.nossos_blocos_24h) : "—", parte == null ? "" : `${parte.toFixed(1)}% dos ${num(REDE.blocos_24h)} blocos`],
     ["Altura", ex && ex.no ? num(ex.no.blocos) : "—", ex && ex.no && ex.no.ultimo_bloco_ha_s != null ? `último bloco há ${dur(ex.no.ultimo_bloco_ha_s)}` : ""],
+    ["Reorganizações (24 h)", ex && ex.no && ex.no.ramos ? (ex.no.ramos.maior_24h > 1 ? `${ex.no.ramos.maior_24h} blocos` : "nenhuma") : "—",
+      ex && ex.no && ex.no.ramos ? `${ex.no.ramos.n_24h} ramo(s) de 1 bloco ou mais · inválidos: ${ex.no.ramos.invalidos_24h}` : ""],
     ["Carteiras ativas (24 h)", REDE ? num(REDE.carteiras_ativas_24h) : "—", REDE ? `${REDE.carteiras_novas_24h} novas · ${REDE.carteiras_total} desde o lançamento` : ""],
     ["Maior parte (24 h)", REDE && REDE.maior_parte_24h != null ? REDE.maior_parte_24h + "%" : "—", "a carteira com mais blocos"],
   ];
