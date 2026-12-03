@@ -123,11 +123,12 @@ object ModelCore {
 
     fun spend(keys: Keys, request: JSONObject): JSONObject = run("contract_spend", with(keys, request)) as JSONObject
 
-    fun requestInfo(contract: String, request: String, keys: Keys): JSONObject =
-        run("request_info", with(keys, JSONObject().put("contract", contract).put("request", request))) as JSONObject
+    /** `maxChange`: the highest account address index the change may go to (beyond it this phone would not see it). */
+    fun requestInfo(contract: String, request: String, keys: Keys, maxChange: Int): JSONObject =
+        run("request_info", with(keys, JSONObject().put("contract", contract).put("request", request).put("max_change_index", maxChange))) as JSONObject
 
-    fun requestSign(contract: String, request: String, keys: Keys): JSONObject =
-        run("request_sign", with(keys, JSONObject().put("contract", contract).put("request", request))) as JSONObject
+    fun requestSign(contract: String, request: String, keys: Keys, maxChange: Int): JSONObject =
+        run("request_sign", with(keys, JSONObject().put("contract", contract).put("request", request).put("max_change_index", maxChange))) as JSONObject
 }
 
 // ---------- coins of an account ----------
@@ -214,6 +215,9 @@ fun ModelState.utxosJson(onlyConfirmed: Boolean = false): JSONArray = JSONArray(
 
 /** The waiting times offered for an inheritance (BIP68 allows at most 388 days). */
 val INHERITANCE_WAITS = listOf(90 to "3 months", 180 to "6 months", 365 to "1 year")
+
+/** The shortest inheritance wait the app accepts in a contract made by someone else (testnet: 1 day, for tests). */
+fun minInheritanceDays(network: String): Int = if (network == "main") 90 else 1
 
 fun daysText(seconds: Long): String {
     val days = seconds / 86400

@@ -102,6 +102,7 @@ sealed interface Screen {
     data class NewAccount(val type: ModelType) : Screen
     data object JoinAccount : Screen
     data class ContractCreated(val account: ModelAccount) : Screen
+    data class ConfirmContract(val label: String, val contract: String, val info: JSONObject) : Screen
     data class Account(val id: String) : Screen
     data class AccountReceive(val id: String) : Screen
     data class AccountSend(val id: String, val mode: SpendMode) : Screen
@@ -138,13 +139,20 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     val api: Api get() = Api(vault.server)
 
     /** Runs `work` off the main thread with a busy indicator; errors go to `error`. */
+    /** The running task: locking the wallet cancels it, so it can never open a confirm screen without the PIN. */
+    private var running: kotlinx.coroutines.Job? = null
+    private var taskGeneration = 0
+
     fun task(work: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
-        scope.launch {
+        val generation = ++taskGeneration
+        running = scope.launch {
             try {
                 work()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // the wallet was locked: nothing to show
             } catch (e: WrongPinException) {
                 error = "Wrong PIN."
             } catch (e: LockedOutException) {
@@ -154,7 +162,8 @@ class AppModel(val vault: Vault, val models: ModelStore) {
             } catch (e: Exception) {
                 error = e.message ?: e.toString()
             } finally {
-                busy = false
+                // A task cancelled by lock() must not clear the busy flag of a newer one.
+                if (generation == taskGeneration) busy = false
             }
         }
     }
@@ -195,6 +204,10 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     }
 
     fun lock() {
+        running?.cancel()
+        running = null
+        taskGeneration++
+        busy = false
         keys = null
         state = null
         accountStates = emptyMap()
@@ -242,8 +255,11 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     private suspend fun refreshNow() {
         val k = keys ?: return
         val api = this.api
+        val network = vault.network
         val maturity = coinbaseMaturity
         val result = withContext(Dispatchers.IO) { WalletSync(k, api, maturity).sync() to fetchFees(api) }
+        // The network changed meanwhile: this balance belongs to the other one.
+        if (vault.network != network || keys !== k) return
         state = result.first
         fees = result.second
         val saved = withContext(Dispatchers.Default) { StateCache.encode(result.first, k) }
@@ -322,7 +338,7 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         if (s.savedAt != null) throw CoreException("The balance is still updating. Wait a moment and try again.")
         val recovery = vault.mldsaDisabled
         val per = if (recovery) JOIN_BATCH_RECOVERY else JOIN_BATCH
-        val batches = joinableCoins().sortedBy { it.value }.chunked(per).filter { it.size >= 2 }.take(JOIN_MAX_TXS)
+        val batches = joinBatches(joinableCoins(), per)
         if (batches.isEmpty()) throw CoreException("There is nothing to join: the wallet needs at least 2 spendable coins.")
         val txs = withContext(Dispatchers.Default) {
             // New change addresses of this wallet, one per transaction, after the next unused one.
@@ -354,9 +370,15 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         try {
             for (tx in txs) sent += withContext(Dispatchers.IO) { api.broadcast(tx.getString("hex")) }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             val msg = e.message ?: e.toString()
             if (msg.contains(MLDSA_DISABLED)) vault.mldsaDisabled = true
-            val why = if (msg.contains(MLDSA_DISABLED)) RECOVERY_NOTICE.substringBefore(" Check") + " Prepare the join again." else msg
+            val why = when {
+                msg.contains(MLDSA_DISABLED) -> RECOVERY_NOTICE.substringBefore(" Check") + " Prepare the join again."
+                // The server may have taken the transaction before the connection failed.
+                e is java.io.IOException -> "The connection failed ($msg): the last one may have gone out anyway. Refresh before trying again."
+                else -> msg
+            }
             throw CoreException(
                 if (sent.isEmpty()) "Nothing was sent. $why"
                 else "${sent.size} of ${txs.size} transactions were sent; the others were not. $why Refresh and join the remaining coins later."
@@ -385,6 +407,10 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     }
 
     fun setServer(network: String, server: String) {
+        if (busy) {
+            error = "Wait for the current task to finish, then save again."
+            return
+        }
         vault.network = network
         if (server.isNotBlank()) vault.server = server
         initCore()
@@ -420,6 +446,9 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         val k = keys ?: return@task
         val index = models.nextCard(vault.network)
         val c = withContext(Dispatchers.Default) { ModelCore.keyCard(k, index) }
+        // Reserved as soon as it is shown (it may be sent to someone): a later account made on this phone
+        // takes the next card, so two accounts never share a card.
+        models.cardUsed(vault.network, index)
         go(Screen.MyKeyCard(c.getString("card"), c.getString("fingerprint"), index))
     }
 
@@ -437,15 +466,28 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         go(Screen.ContractCreated(account))
     }
 
+    /**
+     * Checks a contract received from someone else and shows its terms (ConfirmContract) before saving it: what
+     * this wallet can do, what the others can do, the waiting time and the fingerprint to compare by phone.
+     */
     fun joinAccount(label: String, contract: String) = task {
         val k = keys ?: return@task
-        val account = withContext(Dispatchers.Default) {
-            val info = ModelCore.info(contract.trim(), k)
-            if (info.getJSONArray("mine").length() == 0) {
-                throw CoreException("None of the key cards in this contract comes from this wallet. Send your key card from this phone (same network) to whoever makes the account, then add the contract they send back.")
-            }
-            saveAccount(label, contract.trim(), info)
+        val network = vault.network
+        val info = withContext(Dispatchers.Default) { ModelCore.info(contract.trim(), k) }
+        if (info.getJSONArray("mine").length() == 0) {
+            throw CoreException("None of the key cards in this contract comes from this wallet. Send your key card from this phone (same network) to whoever makes the account, then add the contract they send back.")
         }
+        if (ModelType.of(info.getString("type")) == ModelType.INHERITANCE) {
+            val min = minInheritanceDays(network)
+            if (info.optLong("wait_seconds") < (min - 1) * 86400L) {
+                throw CoreException("This inheritance contract has a waiting time of ${daysText(info.optLong("wait_seconds"))}: the heir could take the coins almost at once. The app only accepts $min days or more. Ask for a new contract.")
+            }
+        }
+        go(Screen.ConfirmContract(label, contract.trim(), info))
+    }
+
+    fun confirmJoin(s: Screen.ConfirmContract) = task {
+        val account = withContext(Dispatchers.Default) { saveAccount(s.label, s.contract, s.info) }
         openAccount(account.id)
     }
 
@@ -523,16 +565,24 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         if (result.optBoolean("complete")) go(Screen.AccountReview(a.id, mode, result)) else go(Screen.ShareRequest(a.id, result))
     }
 
+    /** The change of a payment request may go at most this far past the account's first unused address. */
+    private fun changeLimit(id: String): Int {
+        val st = accountStates[id] ?: throw CoreException("Refresh the account first.")
+        return st.nextIndex + REQUEST_CHANGE_MARGIN
+    }
+
     fun previewRequest(id: String, text: String) = task {
         val k = keys ?: return@task
         val a = account(id) ?: return@task
-        requestPreview = withContext(Dispatchers.Default) { ModelCore.requestInfo(a.contract, text.trim(), k) }
+        val maxChange = changeLimit(id)
+        requestPreview = withContext(Dispatchers.Default) { ModelCore.requestInfo(a.contract, text.trim(), k, maxChange) }
     }
 
     fun signRequest(id: String, text: String) = task {
         val k = keys ?: return@task
         val a = account(id) ?: return@task
-        val result = withContext(Dispatchers.Default) { ModelCore.requestSign(a.contract, text.trim(), k) }
+        val maxChange = changeLimit(id)
+        val result = withContext(Dispatchers.Default) { ModelCore.requestSign(a.contract, text.trim(), k, maxChange) }
         requestPreview = null
         if (result.optBoolean("complete")) go(Screen.AccountReview(id, SpendMode.PROPOSE, result)) else go(Screen.ShareRequest(id, result))
     }

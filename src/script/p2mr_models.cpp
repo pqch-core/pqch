@@ -115,10 +115,12 @@ bool MakeKeyCard(const PQSeed& seed, bool test_chain, uint32_t index, KeyCard& o
 
 bool IsMine(const PQSeed& seed, const KeyCard& card)
 {
-    if (card.index >= HARDENED) return false;
-    LeafAKeys keys;
-    if (!DeriveLeafAKeys(seed, KeyCardPath(card.chain == 1, card.index), keys)) return false;
-    return XOnlyPubKey{keys.schnorr.GetPubKey()} == card.schnorr && keys.mldsa.pubkey == card.mldsa;
+    // The whole card, the SLH-DSA key included: a card whose Schnorr and ML-DSA keys are ours but whose
+    // SLH-DSA key was swapped on the way would put someone else's key in the SLH-DSA leaves, which can be
+    // spent today. Such a card is not ours, so the app refuses the contract (review of 3 dec. 2026).
+    KeyCard mine;
+    if (!MakeKeyCard(seed, card.chain == 1, card.index, mine)) return false;
+    return mine.schnorr == card.schnorr && mine.mldsa == card.mldsa && mine.slhdsa == card.slhdsa;
 }
 
 bool DeriveCardKeys(const PQSeed& seed, const KeyCard& card, bool with_slhdsa, CardKeys& out)

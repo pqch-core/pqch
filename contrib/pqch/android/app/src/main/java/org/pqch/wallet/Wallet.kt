@@ -23,11 +23,21 @@ const val JOIN_BATCH = 50
 /** With the recovery key (SLH-DSA, ~2 kvB per input) fewer coins per transaction. */
 const val JOIN_BATCH_RECOVERY = 20
 
-/** At most this many joining transactions at a time (1 000 coins); the rest can be joined afterwards. */
-const val JOIN_MAX_TXS = 20
+/**
+ * At most this many joining transactions at a time (950 coins); the rest can be joined afterwards. One less than
+ * GAP_LIMIT: even if a whole round never confirms, the next round's addresses are still found by the sync.
+ */
+const val JOIN_MAX_TXS = 19
+
+/** The coins of each joining transaction: smallest first, at most `per` each, never a lone coin. */
+fun joinBatches(coins: List<Coin>, per: Int): List<List<Coin>> =
+    coins.sortedBy { it.value }.chunked(per).filter { it.size >= 2 }.take(JOIN_MAX_TXS)
 
 /** From this many spendable coins the main screen offers to join them. */
 const val JOIN_SUGGEST = 20
+
+/** How far past an account's first unused address the change of a payment request may go (the app scans 20). */
+const val REQUEST_CHANGE_MARGIN = 10
 
 /** The largest transaction the network relays (MAX_STANDARD_TX_WEIGHT / 4). */
 const val MAX_STANDARD_VSIZE = 100_000L

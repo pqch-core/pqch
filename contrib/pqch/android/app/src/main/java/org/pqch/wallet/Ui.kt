@@ -9,6 +9,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -101,7 +103,7 @@ fun App(m: AppModel) {
         s is Screen.Settings || s is Screen.RevealWords || s is Screen.Join || s is Screen.Joined
     BackHandler(enabled = inside || s is Screen.Accounts) { m.go(Screen.Home) }
     BackHandler(enabled = s is Screen.JoinReview) { m.go(Screen.Join) }
-    val inAccounts = s is Screen.MyKeyCard || s is Screen.NewAccount || s is Screen.JoinAccount || s is Screen.ContractCreated || s is Screen.Account
+    val inAccounts = s is Screen.MyKeyCard || s is Screen.NewAccount || s is Screen.JoinAccount || s is Screen.ContractCreated || s is Screen.Account || s is Screen.ConfirmContract
     BackHandler(enabled = inAccounts) { m.go(Screen.Accounts) }
     BackHandler(enabled = s is Screen.AccountReceive || s is Screen.AccountSend || s is Screen.AccountReview || s is Screen.ShareRequest || s is Screen.SignRequest) {
         when (s) {
@@ -139,6 +141,7 @@ fun App(m: AppModel) {
             is Screen.NewAccount -> NewAccountScreen(m, s)
             Screen.JoinAccount -> JoinAccountScreen(m)
             is Screen.ContractCreated -> ContractCreatedScreen(m, s)
+            is Screen.ConfirmContract -> ConfirmContractScreen(m, s)
             is Screen.Account -> AccountScreen(m, s)
             is Screen.AccountReceive -> AccountReceiveScreen(m, s)
             is Screen.AccountSend -> AccountSendScreen(m, s)
@@ -147,7 +150,12 @@ fun App(m: AppModel) {
             is Screen.SignRequest -> SignRequestScreen(m, s)
         }
         if (m.busy) {
-            Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+            // Catches every tap: nothing underneath (Settings → Save, Send…) can start while a task runs.
+            Box(
+                Modifier.fillMaxSize().background(Color(0x99000000))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                contentAlignment = Alignment.Center,
+            ) {
                 CircularProgressIndicator(color = Cyan)
             }
         }
@@ -643,7 +651,7 @@ fun JoinScreen(m: AppModel) {
     val fees = m.fees ?: FeeRates(2.0, 1.0, 1.0)
     val coins = m.joinableCoins()
     val per = if (m.vault.mldsaDisabled) JOIN_BATCH_RECOVERY else JOIN_BATCH
-    val txs = minOf((coins.size + per - 1) / per, JOIN_MAX_TXS)
+    val txs = joinBatches(coins, per).size
     Page("Join coins", m, back = { m.go(Screen.Home) }) {
         Note(
             "A mining address gets one coin for each block. Paying from many small coins makes a large transaction " +
@@ -657,7 +665,7 @@ fun JoinScreen(m: AppModel) {
         Panel {
             ReviewLine("Spendable coins", "${coins.size}", Ink)
             ReviewLine("Transactions", "$txs", Ink)
-            if (coins.size > per * JOIN_MAX_TXS) Text("The rest can be joined afterwards, once these are confirmed.", color = Muted, fontSize = 13.sp)
+            if (coins.size > txs * per) Text("The rest can be joined afterwards, once these are confirmed.", color = Muted, fontSize = 13.sp)
         }
         Text("Fee", color = Ink, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
@@ -695,6 +703,8 @@ fun JoinReviewScreen(m: AppModel, s: Screen.JoinReview) {
             ReviewLine("Size", "$size vB", Muted)
             if (s.txs.any { it.optBoolean("recovery") }) ReviewLine("Signed with", "recovery key (SLH-DSA)", Muted)
         }
+        // A fee rate from the server far above normal would cost a lot over many transactions.
+        if (fee * 100 > amount) Warning("The fee is more than 1% of the amount joined. Go back and choose Economy, or join later when fees are lower.")
         Note("Every coin goes to an address of this wallet: only the fee leaves it. Until the transactions confirm (about a minute) the amount shows as pending.")
         Primary("Join now") { m.broadcastJoin(s.txs) }
         Secondary("Cancel") { m.go(Screen.Home) }

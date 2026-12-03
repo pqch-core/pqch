@@ -581,7 +581,15 @@ std::vector<size_t> MyPositions(const models::Contract& c, const p2mr::PQSeed& s
 {
     std::vector<size_t> mine;
     for (size_t i{0}; i < c.cards.size(); ++i) {
-        if (models::IsMine(seed, c.cards[i])) mine.push_back(i);
+        const models::KeyCard& card{c.cards[i]};
+        models::KeyCard own;
+        if (!models::MakeKeyCard(seed, card.chain == 1, card.index, own)) continue;
+        const bool hybrid{own.schnorr == card.schnorr || own.mldsa == card.mldsa};
+        const bool whole{own.schnorr == card.schnorr && own.mldsa == card.mldsa && own.slhdsa == card.slhdsa};
+        // Part of the card is ours and part is not: someone changed it on the way (for example its
+        // SLH-DSA key, to take the coins through the SLH-DSA leaves). Never use such a contract.
+        if (hybrid && !whole) throw Error("a key card in this contract was altered: it has some of this wallet's keys but not all of them. Do not use this contract or send coins to it");
+        if (whole) mine.push_back(i);
     }
     return mine;
 }
@@ -766,6 +774,7 @@ UniValue Describe(const models::Contract& c, const Request& req, const CMutableT
     int64_t weight{static_cast<int64_t>(GetSerializeSize(TX_NO_WITNESS(mtx))) * WITNESS_SCALE_FACTOR + 2};
     for (const auto& t : trees) weight += models::WitnessSize(t, req.leaf);
     r.pushKV("outputs", std::move(outputs));
+    if (req.change_index != NO_CHANGE) r.pushKV("change_index", static_cast<int64_t>(req.change_index));
     r.pushKV("amount", paid);
     r.pushKV("fee", in - out);
     r.pushKV("vsize", (weight + WITNESS_SCALE_FACTOR - 1) / WITNESS_SCALE_FACTOR);
@@ -897,11 +906,30 @@ UniValue ContractSpend(const UniValue& p)
     return Result(c, req, mtx, trees);
 }
 
+/**
+ * A request is only accepted if it is version 1 and, when the app says up to which address index it watches the
+ * account (`max_change_index`), its change goes to an address at or below it. Otherwise a proposer could send the
+ * change far beyond the addresses the other members' apps scan: it would vanish from their balance, and only the
+ * proposer would know where it is (review of 3 dec. 2026).
+ */
+void CheckRequest(const UniValue& p, const Request& req)
+{
+    if (req.version != 1) throw Error(strprintf("unknown payment request version %d; update the app", req.version));
+    if (req.change_index == NO_CHANGE || p.find_value("max_change_index").isNull()) return;
+    const auto max_index{static_cast<uint32_t>(GetInt(p, "max_change_index", 0, p2mr::HARDENED - 1))};
+    if (req.change_index > max_index) {
+        throw Error(strprintf("this request sends the change to account address number %u, far beyond the ones this "
+                              "phone watches (up to %u): it would disappear from the account's balance. Do not sign it",
+                              req.change_index, max_index));
+    }
+}
+
 UniValue RequestInfo(const UniValue& p)
 {
     RequireInit();
     const models::Contract c{ContractOf(p)};
     const Request req{DecodeText<Request>(REQUEST_PREFIX, GetStr(p, "request"), "payment request")};
+    CheckRequest(p, req);
     const CMutableTransaction mtx{TxOf(req)};
     const auto trees{TreesOf(c, req, mtx)};
     UniValue r{Describe(c, req, mtx, trees)};
@@ -919,6 +947,7 @@ UniValue RequestSign(const UniValue& p)
     RequireInit();
     const models::Contract c{ContractOf(p)};
     Request req{DecodeText<Request>(REQUEST_PREFIX, GetStr(p, "request"), "payment request")};
+    CheckRequest(p, req);
     const CMutableTransaction mtx{TxOf(req)};
     const auto trees{TreesOf(c, req, mtx)};
     const p2mr::PQSeed seed{SeedOf(p)};

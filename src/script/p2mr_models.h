@@ -70,7 +70,7 @@ struct KeyCard {
 Path KeyCardPath(bool test_chain, uint32_t index);
 /** The key card number `index` of a seed. Slow (~80 ms: the SLH-DSA key). */
 [[nodiscard]] bool MakeKeyCard(const PQSeed& seed, bool test_chain, uint32_t index, KeyCard& out);
-/** Whether `card` comes from `seed` (fast: compares the hybrid keys only). */
+/** Whether the whole `card` (SLH-DSA key included) comes from `seed`. Slow (~80 ms), like MakeKeyCard. */
 [[nodiscard]] bool IsMine(const PQSeed& seed, const KeyCard& card);
 
 /** Private keys behind a key card. */

@@ -38,6 +38,14 @@ impressão digital (`PQCH/model/v1/contract`).
   impressão, PQCH Core).
 - Todos os participantes devem ver **a mesma impressão digital** do contrato. É o que protege contra
   um cartão trocado pelo caminho. A confirmação é feita por telefone ou presencialmente.
+- A app compara o cartão **inteiro** com as suas palavras, chave SLH-DSA incluída. Um cartão com as
+  chaves híbridas certas mas outra chave SLH-DSA é recusado («was altered»): sem isto, quem trocasse a
+  chave SLH-DSA pelo caminho gastaria pelas folhas SLH-DSA (revisão de 3 dez. 2026).
+- Antes de guardar um contrato recebido, a app mostra os termos (papel de cada cartão, espera,
+  impressões digitais) e pede confirmação. Uma herança com menos de 90 dias de espera é recusada
+  (na testnet, 1 dia).
+- Num pedido de pagamento, o troco só é aceite até 10 endereços depois do primeiro não usado da conta;
+  mais longe, as apps dos outros membros não o veriam e o saldo «desapareceria».
 
 ## A árvore de cada endereço
 

@@ -215,6 +215,52 @@ fun JoinAccountScreen(m: AppModel) {
     }
 }
 
+@Composable
+fun ConfirmContractScreen(m: AppModel, s: Screen.ConfirmContract) {
+    val info = s.info
+    val type = ModelType.of(info.getString("type"))
+    val mine = info.getJSONArray("mine").let { j -> (0 until j.length()).map { j.getInt(it) } }
+    val cards = info.getJSONArray("cards")
+    val wait = daysText(info.optLong("wait_seconds"))
+    Page("Check the contract", m, back = { m.go(Screen.JoinAccount) }) {
+        Panel {
+            ReviewLine("Model", type.title, Ink)
+            when (type) {
+                ModelType.VAULT -> {
+                    Text(
+                        if (0 in mine) "This wallet is the DAILY key: it pays from the account. The other key card is the EMERGENCY key: whoever holds it can take EVERYTHING out at any moment, without you."
+                        else "This wallet is the EMERGENCY key: it can take everything out at any moment. The other key card is the daily key, which pays from the account.",
+                        color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                ModelType.INHERITANCE -> {
+                    ReviewLine("Waiting time", wait, Ink)
+                    Text(
+                        if (0 in mine) "This wallet is the OWNER: it spends at any time. The heir can take any coin that has not moved for $wait."
+                        else "This wallet is the HEIR: it can take a coin only after it has not moved for $wait. The owner spends at any time.",
+                        color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                ModelType.FAMILY -> Text(
+                    "This wallet is member ${mine.first() + 1} of 3. Any two members together can spend everything; one alone cannot.",
+                    color = Ink, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+        Panel {
+            Text("KEY CARDS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            for (i in 0 until cards.length()) {
+                val c = cards.getJSONObject(i)
+                ReviewLine(if (i in mine) "${i + 1}. this wallet" else "${i + 1}. other", c.getString("fingerprint"), if (i in mine) Cyan else Ink)
+            }
+        }
+        Fingerprint("ACCOUNT FINGERPRINT", info.getString("fingerprint"))
+        Warning("Before adding it, call whoever sent the contract and compare this fingerprint and the key cards' fingerprints. If anything differs, do not add it and do not send coins to it.")
+        Primary("The terms are right: add") { m.confirmJoin(s) }
+        Secondary("Cancel") { m.go(Screen.Accounts) }
+    }
+}
+
 // ---------- one account ----------
 
 @Composable

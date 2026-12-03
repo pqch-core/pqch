@@ -14,6 +14,7 @@ size it announced, and refuses the ones that must wait:
 - the SLH-DSA twin leaves work too; mistakes and tampering are refused with a message.
 """
 
+import base64
 import ctypes
 import json
 import os
@@ -129,6 +130,16 @@ class PQCHModelsTest(BitcoinTestFramework):
         assert_equal(info["mine"], [0])
         assert_equal(lw.call("contract_info", contract=vault, mnemonic=spare)["mine"], [1])
         assert_equal(lw.call("contract_info", contract=vault, mnemonic=self.words[2])["mine"], [])
+        self.log.info("Vault: a card whose SLH-DSA key was swapped on the way is refused by its owner")
+        genuine = self.card(spare)["card"]
+        raw = bytearray(base64.b64decode(genuine.split(":", 1)[1]))
+        thief = bytearray(base64.b64decode(self.card(self.words[2])["card"].split(":", 1)[1]))
+        assert_equal(raw[-33], 32)  # the SLH-DSA key is the last field: 32 bytes
+        forged = "pqchkey1:" + base64.b64encode(bytes(raw[:-32] + thief[-32:])).decode()
+        evil = lw.call("contract_create", type="vault", cards=[self.card(phone)["card"], forged])["contract"]
+        assert "was altered" in lw.error("contract_info", contract=evil, mnemonic=spare)
+        assert_equal(lw.call("contract_info", contract=evil, mnemonic=self.words[2])["mine"], [])
+
         addr = self.addresses(vault)
         assert addr[0].startswith("pqcrt1p") and len(set(addr)) == 5
         # Anyone with the contract computes the same addresses: the emergency wallet watches them.
@@ -232,6 +243,11 @@ class PQCHModelsTest(BitcoinTestFramework):
         assert not lw.call("request_info", contract=fam, request=prop["request"], mnemonic=b)["can_sign"]
         assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=b)
         assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=a)
+        assert_equal(seen["change_index"], 4)
+        self.log.info("Family: change sent past the addresses a member's app watches is refused")
+        assert "far beyond" in lw.error("request_info", contract=fam, request=prop["request"], mnemonic=c, max_change_index=3)
+        assert "far beyond" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=c, max_change_index=3)
+        assert lw.call("request_info", contract=fam, request=prop["request"], mnemonic=c, max_change_index=4)["can_sign"]
 
         self.log.info("Family: C signs; the transaction is complete and the node accepts it")
         done = lw.call("request_sign", contract=fam, request=prop["request"], mnemonic=c)
