@@ -329,7 +329,7 @@ def rede():
                      "parte_24h": round(100.0 * maior24[ad] / len(ult24), 1) if ult24 else 0, "pqch": round(v, 2),
                      "parte": round(100.0 * v / total, 1), "primeiro": primeiro[ad][0], "ultimo": ultimo[ad][0],
                      "parada": (agora - ultimo[ad][1]) > 6 * 3600}
-                    for ad, v in valor.most_common(15)],
+                    for ad, v in valor.most_common()],  # todas, da que tem mais PQCH para a que tem menos
         "recentes": [{"carteira": curta(ad), "bloco": h, "hora": t}
                      for ad, (h, t) in sorted(primeiro.items(), key=lambda kv: -kv[1][0])[:6]],
     }

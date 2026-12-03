@@ -67,6 +67,8 @@
   .tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line);
          border-radius: 8px; padding: 6px 9px; font-size: 12px; white-space: nowrap; display: none; }
   .tip b { font-variant-numeric: tabular-nums; }
+  .rolar { max-height: 560px; overflow-y: auto; }
+  .rolar th { position: sticky; top: 0; background: var(--surface-1); z-index: 1; }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   th { text-align: right; color: var(--text-secondary); font-weight: 600; padding: 5px 6px; border-bottom: 1px solid var(--line); }
   td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #1b202b; }
@@ -120,8 +122,8 @@
 
   <section class="two">
     <div class="panel">
-      <h2>Ranking das carteiras (desde o lançamento)</h2>
-      <table id="ranking"></table>
+      <h2>Ranking das carteiras (desde o lançamento) <span id="ranking-n"></span></h2>
+      <div class="rolar"><table id="ranking"></table></div>
     </div>
     <div class="panel">
       <h2>Por dia (UTC)</h2>
@@ -444,6 +446,7 @@ function desenharRede() {
   graficoBarras($("graf-carteiras"), REDE.dias.slice(-14).map((d) => ({ x: d.dia, y: d.carteiras, novas: d.novas })), "var(--series-1)");
   graficoBarras($("graf-transacoes"), REDE.dias.slice(-30).map((d) => ({ x: d.dia, y: d.transacoes || 0, blocos: d.blocos })), "var(--series-1)",
     (b) => `${esc(b.x)}<br><b>${num(b.y)}</b> transações em ${num(b.blocos)} blocos`);
+  $("ranking-n").textContent = "· " + REDE.ranking.length + " carteiras";
   $("ranking").innerHTML = "<tr><th>#</th><th class='l'>Carteira</th><th>Blocos</th><th>PQCH</th><th>Parte</th><th title='blocos nas últimas 24 h e parte desses blocos'>24 h</th><th>1.º bloco</th><th>Último</th></tr>" +
     REDE.ranking.map((r, i) => `<tr class="${r.nossa ? "nossa" : ""}"><td>${i + 1}</td><td class="l">${esc(r.nossa ? "a nossa (…" + r.carteira.slice(-6) + ")" : r.carteira)}</td>` +
       `<td>${num(r.blocos)}</td><td>${num(r.pqch)}</td><td>${r.parte}%</td><td class="${r.carteira === REDE.maior_carteira_24h ? "maior" : ""}">${r.blocos_24h != null ? num(r.blocos_24h) + " · " + r.parte_24h + "%" : "—"}</td><td>${num(r.primeiro)}</td>` +
