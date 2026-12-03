@@ -305,6 +305,8 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
 - **App Android 1.0.1: morada sem servidor.** Hoje os botões Receive e Send ficam desativados enquanto a API
   não responde (a app escolhe a primeira morada não usada). Na 1.0.1: mostrar a primeira morada mesmo sem
   servidor, com um aviso de que pode já ter sido usada. Decidido a 25 nov. 2026: fica para a 1.0.1.
+  Feito a 3 dez. 2026: Receive fica sempre ativo; sem servidor mostra a morada do último saldo guardado (ou a
+  primeira) com o aviso; com o saldo atualizado volta a mostrar a primeira não usada.
 - **Recuperação cruzada Android ↔ PQCH Core** (testnet): adiada para depois do lançamento (decidido a 25 nov.
   2026). Motivo: o restauro com as 24 palavras no telemóvel já foi testado a 22 nov. e as duas carteiras usam o
   mesmo núcleo (`libpqchwallet`). Como fazer: retirar do telemóvel a carteira da Mainnet (palavras em papel),
@@ -328,6 +330,11 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   ocupa vários kB: a transação fica grande e cara, ou passa do tamanho padrão. A 1.0.1 deve ter «Juntar moedas»:
   enviar as moedas maduras para uma morada própria em várias transações de tamanho razoável (por exemplo, até
   50 entradas cada), com a taxa mostrada antes de confirmar. Pedido a 30 nov. 2026.
+  Feito a 3 dez. 2026: botão «Join coins» no ecrã principal a partir de 20 moedas gastáveis; até 50 moedas por
+  transação (20 com a chave de recuperação SLH-DSA), até 20 transações de cada vez, cada uma para uma morada de
+  troco nova da própria carteira; o ecrã de confirmação mostra moedas, transações, taxa total e tamanho. Um
+  pagamento normal que passe do tamanho padrão é recusado com a indicação de juntar primeiro. Falta testar na
+  testnet com uma carteira de mineração.
 - **Carteira Android 1.0.1: sincronização mais leve** (feito em `05b2df1`, falta a versão assinada). Só pede a
   transação de uma moeda enquanto ela pode estar imatura (menos de 720 blocos); pedidos à API a ~8 por segundo, e
   novas tentativas com espera em 429/503. Antes, ao abrir, a carteira de um minerador fazia centenas de pedidos.
