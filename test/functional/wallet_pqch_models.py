@@ -236,13 +236,13 @@ class PQCHModelsTest(BitcoinTestFramework):
         assert_equal(prop["signed_by"], [0])
 
         self.log.info("Family: C sees what is paid before signing")
-        seen = lw.call("request_info", contract=fam, request=prop["request"], mnemonic=c)
+        seen = lw.call("request_info", contract=fam, request=prop["request"], mnemonic=c, max_change_index=10)
         assert seen["can_sign"]
         assert_equal(seen["amount"], 3 * COIN)
         assert_equal(seen["fee"], prop["fee"])
-        assert not lw.call("request_info", contract=fam, request=prop["request"], mnemonic=b)["can_sign"]
-        assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=b)
-        assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=a)
+        assert not lw.call("request_info", contract=fam, request=prop["request"], mnemonic=b, max_change_index=10)["can_sign"]
+        assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=b, max_change_index=10)
+        assert "nothing to sign" in lw.error("request_sign", contract=fam, request=prop["request"], mnemonic=a, max_change_index=10)
         assert_equal(seen["change_index"], 4)
         self.log.info("Family: change sent past the addresses a member's app watches is refused")
         assert "far beyond" in lw.error("request_info", contract=fam, request=prop["request"], mnemonic=c, max_change_index=3)
@@ -250,7 +250,7 @@ class PQCHModelsTest(BitcoinTestFramework):
         assert lw.call("request_info", contract=fam, request=prop["request"], mnemonic=c, max_change_index=4)["can_sign"]
 
         self.log.info("Family: C signs; the transaction is complete and the node accepts it")
-        done = lw.call("request_sign", contract=fam, request=prop["request"], mnemonic=c)
+        done = lw.call("request_sign", contract=fam, request=prop["request"], mnemonic=c, max_change_index=10)
         assert done["complete"]
         assert_equal(done["signed_by"], [0, 2])
         witness = node.decoderawtransaction(done["hex"])["vin"][0]["txinwitness"]
@@ -267,12 +267,12 @@ class PQCHModelsTest(BitcoinTestFramework):
             mine.append({"txid": u["txid"], "vout": u["vout"], "value": int(u["amount"] * COIN), "index": index_of[address]})
         prop = lw.call("contract_spend", contract=fam, mnemonic=b, signers=[1, 2], utxos=mine, to=to, fee_rate=1, change_index=5, send_all=True)
         other = lw.call("contract_create", type="family", cards=[self.card(a, 3)["card"], self.card(b, 3)["card"], self.card(c, 3)["card"]])["contract"]
-        assert "another account" in lw.error("request_sign", contract=other, request=prop["request"], mnemonic=c)
-        assert "damaged" in lw.error("request_sign", contract=fam, request=prop["request"][:-12], mnemonic=c)
+        assert "another account" in lw.error("request_sign", contract=other, request=prop["request"], mnemonic=c, max_change_index=10)
+        assert "damaged" in lw.error("request_sign", contract=fam, request=prop["request"][:-12], mnemonic=c, max_change_index=10)
 
         self.log.info("Family: B and C empty the account through the SLH-DSA twin leaf")
         prop = lw.call("contract_spend", contract=fam, mnemonic=b, signers=[2, 1], recovery=True, utxos=mine, to=to, fee_rate=1, change_index=5, send_all=True)
-        done = lw.call("request_sign", contract=fam, request=prop["request"], mnemonic=c)
+        done = lw.call("request_sign", contract=fam, request=prop["request"], mnemonic=c, max_change_index=10)
         assert done["complete"] and done["recovery"]
         self.send(done)
         assert_equal(node.scantxoutset("start", [f"addr({x})" for x in addr])["total_amount"], 0)

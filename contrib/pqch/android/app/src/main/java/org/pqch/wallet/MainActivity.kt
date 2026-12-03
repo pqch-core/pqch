@@ -295,10 +295,27 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     /** The request behind the transaction on the Review screen (to sign it again another way). */
     private var lastRequest: JSONObject? = null
 
+    /** Something that happened while the wallet was locked, shown on the main screen until dismissed. */
+    var notice by mutableStateOf<String?>(null)
+
+    /**
+     * Sends a transaction even if the wallet is locked meanwhile (the request cannot be taken back once it left).
+     * If it was locked, the outcome is kept in `notice` instead of being lost, so the person does not pay twice.
+     */
+    private suspend fun send(api: Api, hex: String): String =
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { api.broadcast(hex) }
+
+    private suspend fun lockedMeanwhile(txids: List<String>): Boolean {
+        if (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive != false) return false
+        notice = "While the wallet was locked, ${txids.size} transaction(s) went out to the network: " +
+            txids.joinToString(", ") + ". Check the history before sending again."
+        return true
+    }
+
     fun broadcast(tx: JSONObject) = task {
         val api = this.api
         val txid = try {
-            withContext(Dispatchers.IO) { api.broadcast(tx.getString("hex")) }
+            send(api, tx.getString("hex"))
         } catch (e: ApiException) {
             // The ML-DSA emergency soft fork is active (the node says so): from now on this wallet signs
             // with its SLH-DSA recovery key. The same payment is signed again that way and shown for a
@@ -314,6 +331,7 @@ class AppModel(val vault: Vault, val models: ModelStore) {
             go(Screen.Review(signed, screen.to, screen.sendAll, RECOVERY_NOTICE))
             return@task
         }
+        if (lockedMeanwhile(listOf(txid))) return@task
         go(Screen.Sent(txid))
         try {
             refreshNow()
@@ -368,9 +386,13 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         val api = this.api
         val sent = ArrayList<String>()
         try {
-            for (tx in txs) sent += withContext(Dispatchers.IO) { api.broadcast(tx.getString("hex")) }
+            for (tx in txs) {
+                sent += send(api, tx.getString("hex"))
+                if (lockedMeanwhile(sent)) return@task // the rest are not sent; they can be prepared again
+            }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
+            if (sent.isNotEmpty() && lockedMeanwhile(sent)) return@task
             val msg = e.message ?: e.toString()
             if (msg.contains(MLDSA_DISABLED)) vault.mldsaDisabled = true
             val why = when {
@@ -424,6 +446,7 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     }
 
     fun wipe() {
+        notice = null
         vault.wipe()
         models.wipe()
         accountStates = emptyMap()
@@ -590,7 +613,7 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     fun broadcastAccount(id: String, hex: String) = task {
         val api = this.api
         val txid = try {
-            withContext(Dispatchers.IO) { api.broadcast(hex) }
+            send(api, hex)
         } catch (e: ApiException) {
             val msg = e.message ?: ""
             when {
@@ -602,6 +625,7 @@ class AppModel(val vault: Vault, val models: ModelStore) {
                 else -> throw e
             }
         }
+        if (lockedMeanwhile(listOf(txid))) return@task
         go(Screen.Sent(txid))
         try {
             refreshAccountNow(id)

@@ -397,6 +397,10 @@ fun HomeScreen(m: AppModel) {
         }
         Spacer(Modifier.height(14.dp))
         m.error?.let { ErrorBox(it) }
+        m.notice?.let {
+            Warning(it)
+            TextButton(onClick = { m.notice = null }) { Text("OK, hide this", color = Cyan) }
+        }
 
         // Balance
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(HeroGradient).padding(20.dp)) {

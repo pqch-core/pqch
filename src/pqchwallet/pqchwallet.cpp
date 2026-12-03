@@ -907,16 +907,17 @@ UniValue ContractSpend(const UniValue& p)
 }
 
 /**
- * A request is only accepted if it is version 1 and, when the app says up to which address index it watches the
- * account (`max_change_index`), its change goes to an address at or below it. Otherwise a proposer could send the
+ * A request is only accepted if it is version 1 and its change goes to an address at or below `max_change_index`,
+ * the last account address index the app watches. Otherwise a proposer could send the
  * change far beyond the addresses the other members' apps scan: it would vanish from their balance, and only the
  * proposer would know where it is (review of 3 dec. 2026).
  */
 void CheckRequest(const UniValue& p, const Request& req)
 {
     if (req.version != 1) throw Error(strprintf("unknown payment request version %d; update the app", req.version));
-    if (req.change_index == NO_CHANGE || p.find_value("max_change_index").isNull()) return;
+    // Required, so that no caller can forget it.
     const auto max_index{static_cast<uint32_t>(GetInt(p, "max_change_index", 0, p2mr::HARDENED - 1))};
+    if (req.change_index == NO_CHANGE) return;
     if (req.change_index > max_index) {
         throw Error(strprintf("this request sends the change to account address number %u, far beyond the ones this "
                               "phone watches (up to %u): it would disappear from the account's balance. Do not sign it",

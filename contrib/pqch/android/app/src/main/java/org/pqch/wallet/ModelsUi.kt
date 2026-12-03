@@ -198,6 +198,8 @@ fun ContractCreatedScreen(m: AppModel, s: Screen.ContractCreated) {
         Note("Now send this contract to the other " + if (a.type == ModelType.FAMILY) "two members." else if (a.type == ModelType.VAULT) "wallet (the emergency key)." else "person (the heir).")
         Fingerprint("ACCOUNT FINGERPRINT", a.fingerprint)
         Warning("Everybody must see this same fingerprint after adding the contract. Also keep a copy yourself (e-mail it to yourself or print it): it is needed to restore the account on a new phone.")
+        Warning("Do not put coins in this account until the other " + (if (a.type == ModelType.FAMILY) "members have" else "wallet has") +
+            " added the contract WITHOUT an error and confirmed the same fingerprint by phone. A key card changed on the way is only detected by the phone it came from.")
         CopyShare(m, a.contract, "contract")
         Primary("Open the account") { m.openAccount(a.id) }
     }
