@@ -336,6 +336,11 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   em `4c3053a`; ecrãs da app no commit seguinte. Falta: testar na testnet com três telemóveis (cofre, herança com
   o prazo curto de teste, família com pedido partilhado por mensagem) e a revisão de segurança. Decidido a
   30 nov. 2026 entrar na 1.0.1.
+- **Carteira Android 1.0.1: saldo mais rápido (3 dez. 2026).** Com a 1.0.0, a carteira de mineração (1 168 moedas)
+  levava ~2 minutos a abrir: pedia a transação de cada moeda, um pedido por moeda. Desde `05b2df1` só pede as das
+  moedas que ainda podem estar imaturas, e desde `40fb990` lê-as das páginas do histórico do endereço (a primeira
+  página já traz as ~40 moedas recentes): ~45 pedidos em vez de ~1 200. Também mostra logo o último saldo guardado
+  (cifrado com uma chave derivada das 24 palavras) enquanto o novo carrega; pagar espera pelo saldo atualizado.
 - **Terceira semente da rede principal (1 dez. 2026):** `88.222.220.65:29333` entra nas sementes fixas
   (`contrib/seeds/nodes_main.txt` → `src/chainparamsseeds.h`). Instalada com os binários assinados da 1.0.0 e
   `instalar_rede_principal.sh preparar 88.222.220.65 60%`; sincronizou a cadeia toda (6 799 blocos) em ~15 minutos
