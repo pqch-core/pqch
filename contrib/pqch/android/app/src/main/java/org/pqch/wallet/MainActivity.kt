@@ -90,6 +90,9 @@ sealed interface Screen {
     data object Send : Screen
     data class Review(val tx: JSONObject, val to: String, val sendAll: Boolean, val notice: String? = null) : Screen
     data class Sent(val txid: String) : Screen
+    data object Join : Screen
+    data class JoinReview(val txs: List<JSONObject>, val coins: Int) : Screen
+    data class Joined(val txids: List<String>) : Screen
     data object Settings : Screen
     data object RevealWords : Screen
 
@@ -266,6 +269,9 @@ class AppModel(val vault: Vault, val models: ModelStore) {
             .put("recovery", vault.mldsaDisabled)
         if (!sendAll) request.put("amount", amount ?: throw CoreException("Enter the amount."))
         val tx = withContext(Dispatchers.Default) { Core.createTx(k, request) }
+        if (tx.getLong("vsize") > MAX_STANDARD_VSIZE) {
+            throw CoreException("This payment needs too many coins (${tx.getJSONArray("inputs").length()}): the network would refuse it. Use \"Join coins\" on the main screen first, then pay.")
+        }
         lastRequest = request
         go(Screen.Review(tx, to.trim(), sendAll))
     }
@@ -297,6 +303,84 @@ class AppModel(val vault: Vault, val models: ModelStore) {
             refreshNow()
         } catch (e: Exception) {
             // the payment went out; the balance updates on the next refresh
+        }
+    }
+
+    // ---------- joining coins (consolidation) ----------
+
+    /** The coins a join can spend: confirmed and mature. */
+    fun joinableCoins(): List<Coin> = state?.coins?.filter { it.confirmed && !it.immature } ?: emptyList()
+
+    /**
+     * Signs the transactions that join this wallet's coins: up to JOIN_BATCH coins each (fewer with the recovery
+     * key, whose signatures are larger), every one to a new address of this wallet. Nothing is sent yet: the
+     * JoinReview screen shows the coins, the amounts and the total fee first.
+     */
+    fun prepareJoin(feeRate: Double) = task {
+        val k = keys ?: return@task
+        val s = state ?: throw CoreException("Refresh the balance first.")
+        if (s.savedAt != null) throw CoreException("The balance is still updating. Wait a moment and try again.")
+        val recovery = vault.mldsaDisabled
+        val per = if (recovery) JOIN_BATCH_RECOVERY else JOIN_BATCH
+        val batches = joinableCoins().sortedBy { it.value }.chunked(per).filter { it.size >= 2 }.take(JOIN_MAX_TXS)
+        if (batches.isEmpty()) throw CoreException("There is nothing to join: the wallet needs at least 2 spendable coins.")
+        val txs = withContext(Dispatchers.Default) {
+            // New change addresses of this wallet, one per transaction, after the next unused one.
+            val to = Core.addresses(k, 1, s.changeIndex, batches.size)
+            batches.mapIndexed { i, batch ->
+                val request = JSONObject()
+                    .put("utxos", org.json.JSONArray(batch.map {
+                        JSONObject().put("txid", it.txid).put("vout", it.vout).put("value", it.value)
+                            .put("branch", it.branch).put("index", it.index)
+                    }))
+                    .put("to", to[i])
+                    .put("fee_rate", feeRate)
+                    .put("change_index", s.changeIndex + i)
+                    .put("send_all", true)
+                    .put("locktime", s.tipHeight)
+                    .put("recovery", recovery)
+                Core.createTx(k, request).also {
+                    if (it.getLong("vsize") > MAX_STANDARD_VSIZE) throw CoreException("A joining transaction came out too large (${it.getLong("vsize")} vB).")
+                }
+            }
+        }
+        go(Screen.JoinReview(txs, txs.sumOf { it.getJSONArray("inputs").length() }))
+    }
+
+    /** Sends the joining transactions one by one; if one is refused, says how many went out. */
+    fun broadcastJoin(txs: List<JSONObject>) = task {
+        val api = this.api
+        val sent = ArrayList<String>()
+        try {
+            for (tx in txs) sent += withContext(Dispatchers.IO) { api.broadcast(tx.getString("hex")) }
+        } catch (e: Exception) {
+            val msg = e.message ?: e.toString()
+            if (msg.contains(MLDSA_DISABLED)) vault.mldsaDisabled = true
+            val why = if (msg.contains(MLDSA_DISABLED)) RECOVERY_NOTICE.substringBefore(" Check") + " Prepare the join again." else msg
+            throw CoreException(
+                if (sent.isEmpty()) "Nothing was sent. $why"
+                else "${sent.size} of ${txs.size} transactions were sent; the others were not. $why Refresh and join the remaining coins later."
+            )
+        }
+        go(Screen.Joined(sent))
+        try {
+            refreshNow()
+        } catch (e: Exception) {
+            // the coins were joined; the balance updates on the next refresh
+        }
+    }
+
+    /**
+     * The address to show on the Receive screen when the server cannot be reached: the one from the saved
+     * balance, else the wallet's first address. Either may have been used already (the Receive screen says so).
+     */
+    fun offlineReceiveAddress(): String? {
+        state?.receiveAddress?.takeIf { it.isNotEmpty() }?.let { return it }
+        val k = keys ?: return null
+        return try {
+            Core.addresses(k, 0, 0, 1).first()
+        } catch (e: Exception) {
+            null
         }
     }
 

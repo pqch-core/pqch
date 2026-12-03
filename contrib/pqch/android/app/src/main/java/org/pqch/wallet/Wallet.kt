@@ -17,6 +17,21 @@ const val GAP_LIMIT = 20
 /** At most this many extra history pages (25 transactions each) per address when looking for young coins. */
 const val MAX_HISTORY_PAGES = 40
 
+/** Coins joined per transaction ("Join coins"): each hybrid input is ~1 kvB, so ~50 kvB, half the standard size. */
+const val JOIN_BATCH = 50
+
+/** With the recovery key (SLH-DSA, ~2 kvB per input) fewer coins per transaction. */
+const val JOIN_BATCH_RECOVERY = 20
+
+/** At most this many joining transactions at a time (1 000 coins); the rest can be joined afterwards. */
+const val JOIN_MAX_TXS = 20
+
+/** From this many spendable coins the main screen offers to join them. */
+const val JOIN_SUGGEST = 20
+
+/** The largest transaction the network relays (MAX_STANDARD_TX_WEIGHT / 4). */
+const val MAX_STANDARD_VSIZE = 100_000L
+
 data class Coin(
     val txid: String,
     val vout: Int,

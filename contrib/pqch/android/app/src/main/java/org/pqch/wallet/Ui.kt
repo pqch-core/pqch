@@ -98,8 +98,9 @@ fun PqchTheme(content: @Composable () -> Unit) {
 fun App(m: AppModel) {
     val s = m.screen
     val inside = s is Screen.Receive || s is Screen.Send || s is Screen.Review || s is Screen.Sent ||
-        s is Screen.Settings || s is Screen.RevealWords
+        s is Screen.Settings || s is Screen.RevealWords || s is Screen.Join || s is Screen.Joined
     BackHandler(enabled = inside || s is Screen.Accounts) { m.go(Screen.Home) }
+    BackHandler(enabled = s is Screen.JoinReview) { m.go(Screen.Join) }
     val inAccounts = s is Screen.MyKeyCard || s is Screen.NewAccount || s is Screen.JoinAccount || s is Screen.ContractCreated || s is Screen.Account
     BackHandler(enabled = inAccounts) { m.go(Screen.Accounts) }
     BackHandler(enabled = s is Screen.AccountReceive || s is Screen.AccountSend || s is Screen.AccountReview || s is Screen.ShareRequest || s is Screen.SignRequest) {
@@ -128,6 +129,9 @@ fun App(m: AppModel) {
             Screen.Send -> SendScreen(m)
             is Screen.Review -> ReviewScreen(m, s)
             is Screen.Sent -> SentScreen(m, s.txid)
+            Screen.Join -> JoinScreen(m)
+            is Screen.JoinReview -> JoinReviewScreen(m, s)
+            is Screen.Joined -> JoinedScreen(m, s)
             Screen.Settings -> SettingsScreen(m)
             Screen.RevealWords -> RevealScreen(m)
             Screen.Accounts -> AccountsScreen(m)
@@ -406,7 +410,8 @@ fun HomeScreen(m: AppModel) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
-                onClick = { m.go(Screen.Receive) }, enabled = st != null, modifier = Modifier.weight(1f).height(52.dp),
+                // Receiving needs no server: without one, the Receive screen shows an address with a warning.
+                onClick = { m.go(Screen.Receive) }, modifier = Modifier.weight(1f).height(52.dp),
                 shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = Cyan, contentColor = Night),
             ) { Text("Receive", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
             Button(
@@ -418,6 +423,13 @@ fun HomeScreen(m: AppModel) {
         OutlinedButton(
             onClick = { m.go(Screen.Accounts) }, enabled = st != null, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
         ) { Text("Shared accounts · vault, inheritance, family", color = Ink, fontSize = 14.sp) }
+        val joinable = if (st == null || st.savedAt != null) 0 else m.joinableCoins().size
+        if (joinable >= JOIN_SUGGEST) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { m.go(Screen.Join) }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(14.dp),
+            ) { Text("Join coins · $joinable small coins", color = Ink, fontSize = 14.sp) }
+        }
         Spacer(Modifier.height(4.dp))
         TextButton(onClick = { m.refresh() }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("↻ Refresh", color = Muted) }
 
@@ -468,11 +480,20 @@ fun qrBitmap(text: String, size: Int = 640): ImageBitmap {
 
 @Composable
 fun ReceiveScreen(m: AppModel) {
-    val address = m.state?.receiveAddress ?: ""
+    val st = m.state
+    // Without an up-to-date balance (server unreachable, or still loading) the wallet cannot check whether the
+    // address was used since: it shows the saved one, or the first one, and says so.
+    val checked = st != null && st.savedAt == null
+    val address = remember(st) { (if (checked) st?.receiveAddress else m.offlineReceiveAddress()) ?: "" }
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     Page("Receive", m, back = { m.go(Screen.Home) }) {
         Note("Give this address to whoever pays you. A new address is shown once this one has been used.")
+        if (!checked && address.isNotEmpty()) Warning(
+            "The server cannot be reached right now, so this address may already have been used. You can still " +
+                "receive on it: nothing is lost. But using an address again lets others see that both payments went " +
+                "to the same person. Tap Refresh on the main screen to get a new one when the server is back."
+        )
         if (address.isNotEmpty()) {
             val qr = remember(address) { qrBitmap(address) }
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -610,6 +631,87 @@ fun SentScreen(m: AppModel, txid: String) {
             Text(txid, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 13.sp)
         }
         Secondary("Copy transaction id") { clipboard.setText(AnnotatedString(txid)) }
+        Primary("Done") { m.go(Screen.Home) }
+    }
+}
+
+// ---------- joining coins ----------
+
+@Composable
+fun JoinScreen(m: AppModel) {
+    var speed by remember { mutableStateOf(2) } // 0 fast, 1 normal, 2 economy: joining is not urgent
+    val fees = m.fees ?: FeeRates(2.0, 1.0, 1.0)
+    val coins = m.joinableCoins()
+    val per = if (m.vault.mldsaDisabled) JOIN_BATCH_RECOVERY else JOIN_BATCH
+    val txs = minOf((coins.size + per - 1) / per, JOIN_MAX_TXS)
+    Page("Join coins", m, back = { m.go(Screen.Home) }) {
+        Note(
+            "A mining address gets one coin for each block. Paying from many small coins makes a large transaction " +
+                "(about 1 kvB per coin, because post-quantum signatures are large), so a higher fee, and above about " +
+                "90 coins the network refuses it.", Ink,
+        )
+        Note(
+            "Joining sends the coins to new addresses of this same wallet, up to $per coins in each transaction. " +
+                "The balance stays the same, minus the fees, and the next payments are small and cheap."
+        )
+        Panel {
+            ReviewLine("Spendable coins", "${coins.size}", Ink)
+            ReviewLine("Transactions", "$txs", Ink)
+            if (coins.size > per * JOIN_MAX_TXS) Text("The rest can be joined afterwards, once these are confirmed.", color = Muted, fontSize = 13.sp)
+        }
+        Text("Fee", color = Ink, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            listOf("Fast" to fees.fast, "Normal" to fees.normal, "Economy" to fees.economy).forEachIndexed { i, (name, rate) ->
+                val selected = speed == i
+                OutlinedButton(
+                    onClick = { speed = i }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = if (selected) Color(0x448B5CF6) else Color.Transparent),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(name, color = if (selected) Ink else Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${"%.1f".format(rate)}/vB", color = Muted, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+        val rate = when (speed) { 0 -> fees.fast; 1 -> fees.normal; else -> fees.economy }
+        Primary("Prepare", enabled = coins.size >= 2) { m.prepareJoin(rate) }
+        Note("Nothing is sent yet: the next screen shows the total fee first.")
+    }
+}
+
+@Composable
+fun JoinReviewScreen(m: AppModel, s: Screen.JoinReview) {
+    val amount = s.txs.sumOf { it.getLong("amount") }
+    val fee = s.txs.sumOf { it.getLong("fee") }
+    val size = s.txs.sumOf { it.getLong("vsize") }
+    Page("Confirm: join coins", m, back = { m.go(Screen.Join) }) {
+        Panel {
+            ReviewLine("Coins joined", "${s.coins}", Ink)
+            ReviewLine("Transactions", "${s.txs.size}", Ink)
+            Box(Modifier.fillMaxWidth().padding(vertical = 8.dp).height(1.dp).background(Line))
+            ReviewLine("Stays in this wallet", "${formatPqch(amount)} PQCH", Ink)
+            ReviewLine("Total fee", "${formatPqch(fee)} PQCH", Cyan)
+            ReviewLine("Size", "$size vB", Muted)
+            if (s.txs.any { it.optBoolean("recovery") }) ReviewLine("Signed with", "recovery key (SLH-DSA)", Muted)
+        }
+        Note("Every coin goes to an address of this wallet: only the fee leaves it. Until the transactions confirm (about a minute) the amount shows as pending.")
+        Primary("Join now") { m.broadcastJoin(s.txs) }
+        Secondary("Cancel") { m.go(Screen.Home) }
+    }
+}
+
+@Composable
+fun JoinedScreen(m: AppModel, s: Screen.Joined) {
+    val clipboard = LocalClipboardManager.current
+    Page("Coins joined", m) {
+        Text("✓", color = Green, fontSize = 56.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
+        Note("${s.txids.size} transaction(s) sent to the network. They confirm in about a minute.", Ink)
+        Panel {
+            Text("TRANSACTION IDS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            s.txids.forEach { Text(it, color = Ink, fontFamily = FontFamily.Monospace, fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp)) }
+        }
+        Secondary("Copy transaction ids") { clipboard.setText(AnnotatedString(s.txids.joinToString("\n"))) }
         Primary("Done") { m.go(Screen.Home) }
     }
 }
