@@ -348,6 +348,16 @@ do explorador: tem o seu próprio nó `pqchd-main`. Ainda ninguém mina.
   moedas que ainda podem estar imaturas, e desde `40fb990` lê-as das páginas do histórico do endereço (a primeira
   página já traz as ~40 moedas recentes): ~45 pedidos em vez de ~1 200. Também mostra logo o último saldo guardado
   (cifrado com uma chave derivada das 24 palavras) enquanto o novo carrega; pagar espera pelo saldo atualizado.
+- **Carteira Android 1.0.1 instalada no telemóvel do Cesar (3 dez. 2026):** build 26 (commit `5fb9994`), assinada
+  com a chave de release (certificado `39863173…d3f2ed`), APK assinado SHA-256 `5EBC9BB0…3A4976`; atualizou por cima
+  da 0.3.0 sem pedir as palavras, abriu em ~6 s. O «Join coins» (1 169 moedas) fica para mais tarde, por decisão
+  do Cesar. Antes de publicar a 1.0.1: tirar a etiqueta fixa «test version» do fim de Settings (`Ui.kt`).
+  Antes, a revisão crítica independente de 3 dez. corrigiu um cartão de chave com a chave SLH-DSA trocada,
+  troco escondido em pedidos de pagamento, contrato aceite sem mostrar os termos e o bloqueio a meio de tarefas
+  (commits `74e098b`, `5fb9994`).
+- **Carteira Android, próxima versão: livro de endereços.** Guardar destinatários com nome para pagamentos
+  recorrentes; escolher da lista no ecrã Send em vez de colar o endereço; cifrado no telemóvel como o saldo.
+  Pedido a 3 dez. 2026.
 - **Terceira semente da rede principal (1 dez. 2026):** `88.222.220.65:29333` entra nas sementes fixas
   (`contrib/seeds/nodes_main.txt` → `src/chainparamsseeds.h`). Instalada com os binários assinados da 1.0.0 e
   `instalar_rede_principal.sh preparar 88.222.220.65 60%`; sincronizou a cadeia toda (6 799 blocos) em ~15 minutos
