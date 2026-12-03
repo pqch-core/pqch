@@ -396,6 +396,12 @@ fun HomeScreen(m: AppModel) {
             Text("PQCH", color = Color(0xFF67E8F9), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             if (st != null && st.pending != 0L) Text("Pending: ${formatPqch(st.pending)} PQCH", color = Color(0xFFE9D5FF), fontSize = 13.sp)
             if (st != null && st.immature != 0L) Text("Mined, not yet spendable: ${formatPqch(st.immature)} PQCH", color = Color(0xFFE9D5FF), fontSize = 13.sp)
+            st?.savedAt?.let { t ->
+                Text(
+                    "Saved at ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(t * 1000))} · updating…",
+                    color = Color(0xFFC4B5FD), fontSize = 12.sp,
+                )
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

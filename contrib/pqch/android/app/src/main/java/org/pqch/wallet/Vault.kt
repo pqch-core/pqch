@@ -55,6 +55,11 @@ class Vault(context: Context) {
 
     val walletId: String? get() = prefs.getString("wallet_id", null)
 
+    /** The last balance of this network, encrypted with the wallet's own key (Wallet.kt, StateCache). */
+    var savedState: String?
+        get() = prefs.getString("state_$network", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("state_$network") else putString("state_$network", v) }.apply()
+
     fun store(keys: Keys, pin: String, walletId: String) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val secret = JSONObject().put("mnemonic", keys.mnemonic).put("passphrase", keys.passphrase).toString().toByteArray()
@@ -93,7 +98,8 @@ class Vault(context: Context) {
 
     /** Removes the wallet from this phone (the coins stay on the chain: the words restore them). */
     fun wipe() {
-        prefs.edit().remove("blob").remove("salt").remove("wallet_id").remove("failures").remove("locked_until").apply()
+        prefs.edit().remove("blob").remove("salt").remove("wallet_id").remove("failures").remove("locked_until")
+            .remove("state_main").remove("state_test").apply()
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (ks.containsAlias(KEY_ALIAS)) ks.deleteEntry(KEY_ALIAS)
     }

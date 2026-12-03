@@ -14,6 +14,9 @@ const val COIN = 100_000_000L
 /** Unused addresses in a row after which a branch is considered fully scanned (as most wallets do). */
 const val GAP_LIMIT = 20
 
+/** At most this many extra history pages (25 transactions each) per address when looking for young coins. */
+const val MAX_HISTORY_PAGES = 40
+
 data class Coin(
     val txid: String,
     val vout: Int,
@@ -41,6 +44,8 @@ data class WalletState(
     val receiveAddress: String,
     val changeIndex: Int,
     val tipHeight: Int,
+    /** Set when the state comes from the copy saved on the phone (seconds), while the real one loads. */
+    val savedAt: Long? = null,
 )
 
 /** Reads the wallet's coins and history from the explorer API. Addresses are derived by the core. */
@@ -88,11 +93,40 @@ class WalletSync(private val keys: Keys, private val api: Api, private val coinb
         val coins = ArrayList<Coin>()
         for (a in used) {
             val list = JSONArray(api.get("/address/$a/txs"))
+            var lastChain: String? = null
+            var oldest = Int.MAX_VALUE
             for (i in 0 until list.length()) {
                 val tx = list.getJSONObject(i)
                 txs[tx.getString("txid")] = tx
+                val st = tx.getJSONObject("status")
+                if (st.optBoolean("confirmed")) {
+                    lastChain = tx.getString("txid")
+                    oldest = minOf(oldest, st.getInt("block_height"))
+                }
             }
             val utxos = JSONArray(api.get("/address/$a/utxo"))
+            // The young coins (they may be immature rewards) need their transaction. A miner's address has
+            // dozens of them: read the address history 25 transactions a page, newest first, down to the
+            // coinbase maturity, instead of one request per coin.
+            val firstMature = tip - coinbaseMaturity + 1
+            val youngMissing = (0 until utxos.length()).map { utxos.getJSONObject(it) }.filter { u ->
+                val st = u.getJSONObject("status")
+                st.optBoolean("confirmed") && st.getInt("block_height") > firstMature && u.getString("txid") !in txs
+            }.map { it.getString("txid") }.toMutableSet()
+            var pages = 0
+            while (youngMissing.isNotEmpty() && lastChain != null && oldest > firstMature && pages < MAX_HISTORY_PAGES) {
+                val page = JSONArray(api.get("/address/$a/txs/chain/$lastChain"))
+                if (page.length() == 0) break
+                pages++
+                for (i in 0 until page.length()) {
+                    val tx = page.getJSONObject(i)
+                    val id = tx.getString("txid")
+                    txs[id] = tx
+                    youngMissing.remove(id)
+                    lastChain = id
+                    oldest = minOf(oldest, tx.getJSONObject("status").optInt("block_height", oldest))
+                }
+            }
             val (branch, index) = mine.getValue(a)
             for (i in 0 until utxos.length()) {
                 val u = utxos.getJSONObject(i)
@@ -205,4 +239,63 @@ fun parsePaymentQr(text: String): Pair<String, String?>? {
         .firstOrNull { it.size == 2 && it[0].equals("amount", ignoreCase = true) }?.get(1)
         ?.takeIf { parsePqch(it) != null }
     return (if (address == address.uppercase()) address.lowercase() else address) to amount
+}
+
+// ---------- the state saved on the phone ----------
+
+/**
+ * The last balance, kept on the phone so that it shows at once when the wallet opens, while the real one
+ * loads. Encrypted with a key derived from the recovery words: unreadable until the wallet is unlocked.
+ * Not used to pay: a payment waits for the fresh state.
+ */
+object StateCache {
+    private fun key(keys: Keys): javax.crypto.spec.SecretKeySpec {
+        val d = java.security.MessageDigest.getInstance("SHA-256")
+        d.update("PQCH/android/state-cache/v1\n".toByteArray())
+        d.update(keys.mnemonic.toByteArray())
+        d.update(0)
+        d.update(keys.passphrase.toByteArray())
+        return javax.crypto.spec.SecretKeySpec(d.digest(), "AES")
+    }
+
+    fun encode(s: WalletState, keys: Keys): String {
+        val j = JSONObject()
+            .put("confirmed", s.confirmed).put("pending", s.pending).put("immature", s.immature)
+            .put("receive", s.receiveAddress).put("change", s.changeIndex).put("tip", s.tipHeight)
+            .put("saved", System.currentTimeMillis() / 1000)
+            .put("coins", JSONArray(s.coins.map {
+                JSONObject().put("t", it.txid).put("v", it.vout).put("a", it.value).put("b", it.branch)
+                    .put("i", it.index).put("c", it.confirmed).put("m", it.immature)
+            }))
+            .put("history", JSONArray(s.history.take(100).map {
+                JSONObject().put("t", it.txid).put("n", it.net).put("c", it.confirmed).put("m", it.mined)
+                    .apply { if (it.time != null) put("w", it.time) }
+            }))
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key(keys))
+        val out = cipher.iv + cipher.doFinal(j.toString().toByteArray())
+        return android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP)
+    }
+
+    fun decode(text: String, keys: Keys): WalletState? = try {
+        val data = android.util.Base64.decode(text, android.util.Base64.NO_WRAP)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key(keys), javax.crypto.spec.GCMParameterSpec(128, data, 0, 12))
+        val j = JSONObject(String(cipher.doFinal(data, 12, data.size - 12)))
+        val coins = j.getJSONArray("coins")
+        val hist = j.getJSONArray("history")
+        WalletState(
+            confirmed = j.getLong("confirmed"), pending = j.getLong("pending"), immature = j.getLong("immature"),
+            coins = (0 until coins.length()).map { coins.getJSONObject(it) }.map {
+                Coin(it.getString("t"), it.getInt("v"), it.getLong("a"), it.getInt("b"), it.getInt("i"), it.getBoolean("c"), it.getBoolean("m"))
+            },
+            history = (0 until hist.length()).map { hist.getJSONObject(it) }.map {
+                HistoryItem(it.getString("t"), it.getLong("n"), it.getBoolean("c"), if (it.has("w")) it.getLong("w") else null, it.getBoolean("m"))
+            },
+            receiveAddress = j.getString("receive"), changeIndex = j.getInt("change"), tipHeight = j.getInt("tip"),
+            savedAt = j.getLong("saved"),
+        )
+    } catch (e: Exception) {
+        null // another wallet's copy, or damaged: ignore it
+    }
 }

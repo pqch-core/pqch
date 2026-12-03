@@ -226,7 +226,10 @@ class AppModel(val vault: Vault, val models: ModelStore) {
     }
 
     fun unlock(pin: String) = task {
-        keys = withContext(Dispatchers.Default) { vault.unlock(pin) }
+        val k = withContext(Dispatchers.Default) { vault.unlock(pin) }
+        keys = k
+        // The balance saved last time shows at once; the real one replaces it when it arrives.
+        state = withContext(Dispatchers.Default) { vault.savedState?.let { StateCache.decode(it, k) } }
         go(Screen.Home)
         refreshNow()
     }
@@ -240,11 +243,14 @@ class AppModel(val vault: Vault, val models: ModelStore) {
         val result = withContext(Dispatchers.IO) { WalletSync(k, api, maturity).sync() to fetchFees(api) }
         state = result.first
         fees = result.second
+        val saved = withContext(Dispatchers.Default) { StateCache.encode(result.first, k) }
+        if (keys === k) vault.savedState = saved
     }
 
     fun review(to: String, amount: Long?, sendAll: Boolean, feeRate: Double) = task {
         val k = keys ?: return@task
         val s = state ?: throw CoreException("Refresh the balance first.")
+        if (s.savedAt != null) throw CoreException("The balance is still updating. Wait a moment and try again.")
         val coins = s.coins.filter { !it.immature }
         if (coins.isEmpty()) throw CoreException("No coins to spend yet.")
         val request = JSONObject()
