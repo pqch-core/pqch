@@ -43,7 +43,8 @@ para() { "$CLI" -datadir="$TMP/$1" stop >/dev/null; espera_saida "$1"; }
 c() { local n=$1; shift; "$CLI" -datadir="$TMP/$n" "$@"; }
 w() { local n=$1 wl=$2; shift 2; "$CLI" -datadir="$TMP/$n" -rpcwallet="$wl" "$@"; }
 js() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
-espera_mempool() { for _ in $(seq 1 30); do c "$1" getmempoolentry "$2" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
+# 90 s: o anúncio de transações a um par de entrada tem atraso aleatório; 30 s falhou uma vez na CI (2 dez. 2026).
+espera_mempool() { for _ in $(seq 1 90); do c "$1" getmempoolentry "$2" >/dev/null 2>&1 && return 0; sleep 1; done; return 1; }
 espera_altura() { for _ in $(seq 1 30); do [[ "$(c "$1" getblockcount)" == "$2" ]] && return 0; sleep 1; done; return 1; }
 
 arranca A 49744 49743
